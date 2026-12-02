@@ -1,4 +1,4 @@
-import asyncio, json, uuid
+import asyncio, json, uuid, re
 from pathlib import Path
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -67,6 +67,7 @@ async def get_state(): return state()
 async def settings(req: Request):
     d = await req.json()
     if str(d.get("api_key", "")).startswith("••••"): d.pop("api_key")
+    for k in [k for k in d if str(k).startswith("trade_")]: d.pop(k)   # trading settings go through /api/trade/settings
     if "temperature" in d: d["temperature"] = max(0.0, min(2.0, float(d["temperature"])))
     if "model" in d and not str(d.get("model") or "").strip(): d.pop("model")   # never wipe the model with an empty pick
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
@@ -802,6 +803,142 @@ async def auto_update_loop():
 
 @app.on_event("startup")
 async def _startup_batch(): batch.start()
+
+# ---------------------------------------------------------------- 1.7.0 trading analysis (never places orders)
+from .trading.engine import TradingEngine
+from .trading import ai as TAI, data as TDATA
+trade = TradingEngine(cfg, data_dir())
+
+@app.on_event("startup")
+async def _startup_trading(): trade.start()
+
+def _clean_trade_settings(d):
+    up = {}
+    num = {"trade_capital": (0, 1e12), "trade_risk_pct": (0.05, 10), "trade_max_leverage": (0.1, 10), "trade_primaries": (1, 6),
+           "trade_backups": (0, 6), "trade_min_rr": (0.5, 5), "trade_trigger_window_min": (5, 330), "trade_poll_seconds": (3, 300),
+           "trade_ai_timeout": (10, 600)}
+    for k, (lo, hi) in num.items():
+        if k in d:
+            try:
+                v = max(lo, min(hi, float(d[k])))
+                up[k] = int(v) if k in ("trade_primaries", "trade_backups", "trade_trigger_window_min", "trade_poll_seconds", "trade_ai_timeout") else v
+            except (TypeError, ValueError):
+                pass
+    for k in ("trade_auto", "trade_use_yfinance", "trade_news", "trade_notify"):
+        if k in d: up[k] = bool(d[k])
+    if d.get("trade_mode") in ("rules", "ai"): up["trade_mode"] = d["trade_mode"]
+    if d.get("trade_ai_provider") in TAI.PROVIDERS: up["trade_ai_provider"] = d["trade_ai_provider"]
+    if d.get("trade_data_source") in ("auto", "yahoo"): up["trade_data_source"] = d["trade_data_source"]
+    for k in ("trade_no_entry_after", "trade_square_off"):
+        if k in d and re.fullmatch(r"\d{1,2}:\d{2}", str(d[k]).strip()): up[k] = str(d[k]).strip()
+    if "trade_watchlist" in d:
+        wl = d["trade_watchlist"]; wl = re.split(r"[,\n]+", wl) if isinstance(wl, str) else (wl or [])
+        up["trade_watchlist"] = [str(x).strip().upper() for x in wl if str(x).strip() and len(str(x).strip()) < 40][:40]
+    if "trade_extra_holidays" in d:
+        hl = d["trade_extra_holidays"]; hl = re.split(r"[,\s]+", hl) if isinstance(hl, str) else (hl or [])
+        up["trade_extra_holidays"] = [x for x in (str(h).strip() for h in hl) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", x)]
+    if "trade_ai_fallback" in d:
+        fb = d["trade_ai_fallback"]; fb = fb.split(",") if isinstance(fb, str) else (fb or [])
+        up["trade_ai_fallback"] = [f for f in (str(x).strip() for x in fb) if f in TAI.PROVIDERS][:4]
+    if "trade_ai_base_url" in d:
+        u = str(d["trade_ai_base_url"] or "").strip()
+        up["trade_ai_base_url"] = u.rstrip("/") if u.startswith(("http://", "https://")) else ""
+    if isinstance(d.get("trade_ai_models"), dict):
+        m = dict(cfg.get("trade_ai_models") or {})
+        for k, v in d["trade_ai_models"].items():
+            if k in TAI.PROVIDERS: m[k] = str(v or "").strip()[:120]
+        up["trade_ai_models"] = m
+    if isinstance(d.get("trade_ai_keys"), dict):          # only non-empty, non-masked values replace a key; "-" clears it
+        keys = dict(cfg.get("trade_ai_keys") or {})
+        for k, v in d["trade_ai_keys"].items():
+            v = str(v or "").strip()
+            if k not in TAI.PROVIDERS or not v or v.startswith("••••"): continue
+            if v == "-": keys.pop(k, None)
+            else: keys[k] = v
+        up["trade_ai_keys"] = keys
+    for k in ("trade_kite_api_key", "trade_kite_api_secret", "trade_kite_access_token"):
+        if k in d:
+            v = str(d[k] or "").strip()
+            if v.startswith("••••"): continue
+            up[k] = "" if v == "-" else v
+            if k == "trade_kite_access_token" and v and v != "-": up["trade_kite_token_date"] = TDATA.time.strftime("%Y-%m-%d")
+    if isinstance(d.get("trade_lot_sizes"), dict):
+        up["trade_lot_sizes"] = {str(k).upper(): int(v) for k, v in d["trade_lot_sizes"].items() if str(v).isdigit() and 0 < int(v) < 100000}
+    return up
+
+@app.get("/api/trade/state")
+async def trade_state(since: int = 0): return trade.public_state(since)
+
+@app.post("/api/trade/settings")
+async def trade_settings(req: Request):
+    up = _clean_trade_settings(await req.json())
+    cfg.update(up)
+    db.audit("Trading", "trade_settings", ", ".join(sorted(up)) or "nothing", "ok")   # names only, never values
+    return trade.public_state(10 ** 9)
+
+@app.post("/api/trade/run/{phase}")
+async def trade_run(phase: str):
+    if phase not in ("premarket", "open", "monitor", "closing", "post_close"): raise HTTPException(400, "unknown phase")
+    if trade.lock.locked(): return {"ok": False, "busy": trade.busy}
+    try: await trade.run_phase(phase, force=True)
+    except Exception as e: raise HTTPException(500, TDATA.redact(str(e), trade.secrets())[:300])
+    return {"ok": True}
+
+@app.post("/api/trade/setups/{sid}/skip")
+async def trade_skip(sid: str):
+    """User marks the active setup as not taken / failed: the next backup is promoted at once."""
+    async with trade.lock:
+        st = trade.state["setups"].get(sid)
+        if not st: raise HTTPException(404, "no such setup")
+        if st["status"] in ("pending", "triggered", "target1"):
+            st["status"] = "skipped"; st["fail_reason"] = "skipped by you"
+        from .trading import setups as TSU
+        for sl in trade.state["slots"]:
+            if sl.get("active") == sid:
+                nxt = TSU.promote(sl, trade.state["setups"], (lambda sym: (trade._quotes or {}).get(sym) and {"last": trade._quotes[sym]["last"]}), trade.clock())
+                trade.alert("promoted", f"Slot {sl['slot']}: you skipped {st['name']}. " + (f"Backup promoted → {nxt['name']} {nxt['direction'].upper()} entry {nxt['entry']}." if nxt else "No backup left."), "warn", nxt["id"] if nxt else None)
+        trade.save()
+    return {"ok": True}
+
+@app.post("/api/trade/ai/models")
+async def trade_ai_models(req: Request):
+    d = await req.json(); name = d.get("provider") or "local"
+    spec = TAI.spec_for(name, cfg.get, trade.settings())
+    try:
+        if spec["kind"] == "anthropic":
+            import httpx as _hx
+            async with _hx.AsyncClient(timeout=10) as c:
+                r = await c.get(spec["base_url"] + "/models", headers={"x-api-key": spec["_key"], "anthropic-version": "2023-06-01"})
+                r.raise_for_status(); models = sorted(m["id"] for m in r.json().get("data", []))
+        else:
+            models = await P.list_models(spec["base_url"], spec["_key"], timeout=10)
+        return {"models": models[:300]}
+    except Exception as e:
+        raise HTTPException(400, TDATA.redact(f"{type(e).__name__}: {e}", [spec.get("_key")])[:300])
+
+@app.post("/api/trade/ai/test")
+async def trade_ai_test(req: Request):
+    d = await req.json(); name = d.get("provider") or "local"
+    spec = TAI.spec_for(name, cfg.get, trade.settings())
+    try:
+        txt = await TAI.call_model(spec, "Reply with JSON only.", 'Return {"ok": true}', timeout=60)
+        return {"ok": True, "provider": spec["label"], "model": spec["model"], "reply": txt[:200]}
+    except (TAI.TechnicalFailure, TAI.Refused) as e:
+        return {"ok": False, "provider": spec["label"], "model": spec.get("model"), "error": str(e)[:300]}
+
+@app.post("/api/trade/kite/session")
+async def trade_kite_session(req: Request):
+    """Exchange Kite's request_token for a read-only-used access token. The api_secret stays local."""
+    d = await req.json(); s = trade.settings()
+    k = TDATA.KiteReadOnly(s.get("kite_api_key", ""))
+    if not k.api_key or not s.get("kite_api_secret"): raise HTTPException(400, "Save your Kite API key and API secret first.")
+    try:
+        tok = await k.exchange_token(str(d.get("request_token") or ""), s["kite_api_secret"])
+    except Exception as e:
+        raise HTTPException(400, TDATA.redact(str(e), trade.secrets() + [d.get("request_token")])[:300])
+    cfg.update({"trade_kite_access_token": tok, "trade_kite_token_date": TDATA.time.strftime("%Y-%m-%d")})
+    db.audit("Trading", "trade_kite_session", "Kite access token saved (read-only quotes)", "ok")
+    return {"ok": True}
 
 @app.on_event("startup")
 async def _startup_updates():

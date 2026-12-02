@@ -177,3 +177,20 @@ details.think summary{cursor:pointer;font-size:12px}
 .bd-log{max-height:180px;overflow:auto;background:var(--code);border:1px solid var(--border);border-radius:8px;padding:8px;font:12px/1.4 Consolas,ui-monospace,monospace;white-space:pre-wrap;margin:8px 0 0}
 .bd-err{display:block;width:100%;text-align:left;background:none;border:0;color:var(--danger,#f87171);padding:2px 0;font:12px/1.4 Consolas,ui-monospace,monospace;cursor:pointer}
 @media(max-width:720px){.bd-edit{grid-template-columns:1fr}}
+
+/* 1.7.0 Trading */
+.card.trading{width:min(1120px,97vw);max-height:92vh;overflow:auto}
+.tr-disc{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.5);border-radius:10px;padding:8px 12px;margin:6px 0 10px;font-size:13.5px}
+.tr-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.tr-clock{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tr-time{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600}
+.tr-toggle{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}.tr-toggle button{border-radius:0;border:0}.tr-toggle button.on{background:var(--accent);color:#fff}
+.tr-actions{margin:6px 0 10px}.tr-slot{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:10px 0}.tr-slot h3{margin:0 0 6px;font-size:15px}
+.tr-setup{background:var(--panel2);border:1px solid var(--border);border-left:4px solid var(--border);border-radius:10px;padding:8px 10px;margin:6px 0}
+.tr-setup.ok{border-left-color:var(--ok,#10b981)}.tr-setup.bad{border-left-color:#ef4444;opacity:.8}
+.tr-levels{display:flex;gap:14px;flex-wrap:wrap;margin:4px 0;font-variant-numeric:tabular-nums}
+.tr-note{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:8px 0}.tr-note.warn{border-color:rgba(245,158,11,.6)}
+.tr-table{overflow:auto}.tr-table table,.trading table{border-collapse:collapse;width:100%;font-size:13px}.trading th,.trading td{border-bottom:1px solid var(--border);padding:4px 6px;text-align:left;vertical-align:top}
+.tr-alert{padding:6px 8px;border-left:3px solid var(--border);margin:4px 0;background:var(--panel2);border-radius:6px}
+.tr-alert.success{border-left-color:#10b981}.tr-alert.warn{border-left-color:#f59e0b}.tr-alert.danger{border-left-color:#ef4444}
+.tag.ok{color:#10b981}
+.tr-chk{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap}.tr-chk input[type=checkbox]{width:auto;margin:0}

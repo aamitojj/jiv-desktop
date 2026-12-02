@@ -99,7 +99,7 @@ jobs:
       - name: Smoke-test embedded Python imports
         shell: pwsh
         run: |
-          & "$env:STAGE\python\python.exe" -c "import fastapi, uvicorn, httpx, pydantic, cryptography, pypdf, openpyxl, jiv; print('jiv', jiv.__version__, 'imports OK')"
+          & "$env:STAGE\python\python.exe" -c "import fastapi, uvicorn, httpx, pydantic, cryptography, pypdf, openpyxl, jiv, jiv.trading.engine; print('jiv', jiv.__version__, 'imports OK')"
           if ($LASTEXITCODE) { throw "embedded python import failed" }
 
       - name: Build launcher (JivDesktop.exe)

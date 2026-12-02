@@ -26,13 +26,14 @@
       <button id="openLanguages" class="ghost">{ } Languages</button>
       <button id="openBuilder" class="ghost">🧱 Builder</button>
       <button id="openBatch" class="ghost">⚡ Batch</button>
+      <button id="openTrading" class="ghost">📈 Trading</button>
       <button id="toggleTheme" class="ghost" title="Theme">◐</button>
     </div>
   </aside>
   <main>
     <header id="topbar">
       <div><span id="agentName">Jiv</span> <span id="modelBadge" class="badge"></span></div>
-      <div class="hstack"><button id="exportChat" class="ghost" title="Export this chat as Markdown (Ctrl+Shift+E)">⤓ Export</button><span id="updNotice" class="hidden"></span><span id="connStatus" class="muted"></span></div>
+      <div class="hstack"><button id="exportChat" class="ghost" title="Export this chat as Markdown (Ctrl+Shift+E)">⤓ Export</button><span id="trBadge" class="hidden"></span><span id="updNotice" class="hidden"></span><span id="connStatus" class="muted"></span></div>
     </header>
     <div id="connBanner" class="hidden" role="alert"></div>
     <div id="tips" class="tips hidden"><b>💡 Tips for small models:</b> say exactly what you want (topic, how many, level, format) ·
@@ -62,5 +63,6 @@
 <script src="/static/wizard.js"></script>
 <script src="/static/updates.js"></script>
 <script src="/static/export.js"></script>
+<script src="/static/trading.js"></script>
 </body>
 </html>

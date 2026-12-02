@@ -59,7 +59,35 @@ DEFAULTS = {
     "summary_sentences": 8,
     "summary_mode": "extractive", # extractive works with no AI
     "polish_english": True,       # 1.6.2: polish Jiv's own replies (not user text)
+    # 1.7.0 trading analysis (analysis only – Jiv never places orders)
+    "trade_auto": True,           # wake at 9:00 / 9:15 / 15:00 / 15:30 IST on NSE trading days while Jiv is open
+    "trade_watchlist": ["NIFTY", "BANKNIFTY", "RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"],
+    "trade_capital": 100000,      # ₹ used for position sizing
+    "trade_risk_pct": 1.0,        # % of capital risked per setup
+    "trade_max_leverage": 1.0,    # 1 = size stocks within capital (no MIS leverage)
+    "trade_primaries": 3,
+    "trade_backups": 3,
+    "trade_min_rr": 1.5,
+    "trade_trigger_window_min": 60,
+    "trade_no_entry_after": "14:45",
+    "trade_square_off": "15:10",
+    "trade_poll_seconds": 10,     # intraday monitoring interval (min 3)
+    "trade_mode": "rules",        # "rules" | "ai"
+    "trade_ai_provider": "local", # local | openai | gemini | anthropic | openrouter | custom
+    "trade_ai_models": {},        # provider -> model ("" local = the chat model)
+    "trade_ai_keys": {},          # provider -> API key (stored only in this local file; never logged or packaged)
+    "trade_ai_base_url": "",      # for "custom" (any OpenAI-compatible URL)
+    "trade_ai_fallback": [],      # e.g. ["local"] – tried only on TECHNICAL failures; rules engine is always last
+    "trade_ai_timeout": 120,
+    "trade_data_source": "auto",  # auto (Kite if connected, else Yahoo) | yahoo
+    "trade_use_yfinance": True,   # used for history when the yfinance package is installed
+    "trade_kite_api_key": "", "trade_kite_api_secret": "", "trade_kite_access_token": "", "trade_kite_token_date": "",
+    "trade_lot_sizes": {"NIFTY": 65, "BANKNIFTY": 30, "FINNIFTY": 60, "MIDCPNIFTY": 120},
+    "trade_extra_holidays": [],
+    "trade_news": True,
+    "trade_notify": True,
 }
+SECRET_KEYS = ("api_key", "trade_ai_keys", "trade_kite_api_secret", "trade_kite_access_token")
 
 PROVIDERS = {
     "ollama":    {"label": "Ollama",        "base_url": "http://localhost:11434/v1", "key": False},
@@ -110,6 +138,9 @@ class Config:
         d = dict(self.data)
         d["api_key_set"] = bool(d.get("api_key"))
         d["api_key"] = ("••••" + d["api_key"][-4:]) if d.get("api_key") else ""
+        d["trade_ai_keys"] = {k: bool(v) for k, v in (d.get("trade_ai_keys") or {}).items()}
+        for k in ("trade_kite_api_secret", "trade_kite_access_token"):
+            d[k] = "••••" if d.get(k) else ""
         return d
 
 SESSION_TOKEN = secrets.token_urlsafe(32)
