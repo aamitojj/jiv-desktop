@@ -47,6 +47,12 @@ DEFAULTS = {
     "setup_done": False,
     "update_repo": "",            # empty = official aamitojj/jiv-desktop; or "yourname/jiv-desktop" – GitHub Releases with a .jivupdate asset
     "auto_install_signed": False, # install SIGNED updates from that repo automatically (when idle)
+    "update_auto_check": True,    # 1.8.1: check GitHub in the background (a few seconds after launch, then every update_check_hours)
+    "update_check_hours": 6,
+    "update_channel": "stable",   # "stable" (releases) or "beta" (also pre-releases)
+    "update_notify_desktop": False,  # 1.8.1: browser/desktop notification when an update is found
+    "update_skipped_version": "",
+    "update_proxy": "",           # empty = system proxy settings (HTTP(S)_PROXY / Windows / macOS)
     "update_test_cmd": "",        # test command for self-made updates ("" = default)
     # 1.6.1 search / summarise
     "searx_url": "",              # optional SearXNG base URL, e.g. http://127.0.0.1:8080

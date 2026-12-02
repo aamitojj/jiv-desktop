@@ -136,11 +136,20 @@ jobs:
             dist/JivSetup.exe
             dist/JivDesktop-portable-win64.zip
 
+      - name: Release notes (release-notes/<tag>.md if present)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $f = "release-notes/${{ github.ref_name }}.md"
+          if (Test-Path $f) { Copy-Item $f "$env:RUNNER_TEMP\notes.md" } else { Set-Content -Path "$env:RUNNER_TEMP\notes.md" -Value "" }
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: Jiv Desktop ${{ steps.ver.outputs.version }}
+          body_path: ${{ runner.temp }}/notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/JivSetup.exe
             dist/JivDesktop-portable-win64.zip

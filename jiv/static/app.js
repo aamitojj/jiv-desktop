@@ -21,6 +21,7 @@ async function refresh() {
   api("/api/updates").then(u => { const n = $("#updNotice"); const st = u.state || {};
     const msg = u.notice?.message || (st.status === "rolled_back" ? "Last update was rolled back" : "");
     n.className = msg ? "tag warn clickable" : "hidden"; n.textContent = msg ? "🔔 " + msg.slice(0, 70) : ""; }).catch(() => { });
+  if (typeof pollUpdates === "function") pollUpdates();
 }
 function renderSidebar() {
   $("#agents").innerHTML = S.state.agents.map(a => `<div class="item ${a.id === S.agentId ? "active" : ""}" data-agent="${a.id}">

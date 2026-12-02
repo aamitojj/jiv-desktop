@@ -71,8 +71,9 @@ def install_requirements(reqs, timeout=900):
 
 # ---------------- versions ----------------
 def vtuple(v):
-    nums = re.findall(r"\d+", str(v or "0"))[:4]
-    return tuple(int(x) for x in nums) + (0,) * (4 - len(nums))
+    """Sortable version key (1.8.1 > 1.8.1-rc.1 > 1.8.1-beta.2 > 1.8.0). Pre-release suffixes count as OLDER than the release (1.8.1)."""
+    from .releases import vkey
+    return vkey(v)
 
 def bump_patch(v):
     a = list(vtuple(v)[:3]); a[2] += 1; return ".".join(map(str, a))
@@ -354,41 +355,39 @@ def effective_repo(configured):
 
 def _pick_package(assets):
     """Choose the .jivupdate asset: prefer an all-in-one (cumulative) package, then the newest-looking name."""
-    pk = [a for a in assets if a.get("name", "").lower().endswith(".jivupdate")]
-    if not pk: return None
-    pk.sort(key=lambda a: ("all-in-one" in a["name"].lower(), a.get("size", 0)), reverse=True)
-    return pk[0]
+    from .releases import pick_package
+    return pick_package(assets)
 
 def parse_repo(s):
-    s = (s or "").strip().rstrip("/")
-    m = re.search(r"(?:github\.com[/:])?([\w.-]+)/([\w.-]+?)(?:\.git)?$", s)
-    if not m: raise UpdateError("Repository must look like owner/repo or https://github.com/owner/repo")
-    return m.group(1), m.group(2)
+    from .releases import parse_repo as _pr
+    try: return _pr(s)
+    except ValueError as e: raise UpdateError(str(e))
 
-async def check_github(repo, download=True):
-    import httpx
-    owner, name = parse_repo(repo)
-    api = os.environ.get("JIV_GITHUB_API", "https://api.github.com").rstrip("/")
-    async with httpx.AsyncClient(timeout=20, follow_redirects=True, headers={"Accept": "application/vnd.github+json", "User-Agent": "JivDesktop"}) as c:
-        r = await c.get(f"{api}/repos/{owner}/{name}/releases/latest")
-        if r.status_code == 404: return {"available": False, "repo": f"{owner}/{name}",
-                                         "message": f"No releases published yet (or {owner}/{name} is private/not found)."}
-        if r.status_code in (403, 429) and "rate limit" in r.text.lower():
-            return {"available": False, "repo": f"{owner}/{name}", "error": "GitHub rate limit reached (60 checks/hour without sign-in). Try again later."}
-        r.raise_for_status(); rel = r.json()
-        latest = (rel.get("tag_name") or "").lstrip("vV")
-        res = {"repo": f"{owner}/{name}", "latest": latest, "current": __version__, "notes": rel.get("body") or "", "url": rel.get("html_url"),
-               "available": vtuple(latest) > vtuple(__version__)}
-        asset = _pick_package(rel.get("assets", []))
-        inst = next((a for a in rel.get("assets", []) if re.match(r"(?i)^JivSetup.*\.exe$", a.get("name", ""))), None)
-        if inst: res["installer"] = {"name": inst["name"], "url": inst["browser_download_url"], "size": inst.get("size", 0), "version": latest}
-        if not res["available"]: res["message"] = f"You're up to date ({__version__})."; return res
-        if not asset:
-            res["message"] = (f"Version {latest} is a full reinstall: download and run its installer (JivSetup.exe)." if inst
-                              else f"Version {latest} is out, but the release has no .jivupdate file."); return res
-        res["package"] = {"name": asset["name"], "url": asset["browser_download_url"], "size": asset.get("size", 0)}
-        if not download: return res
-        b = await c.get(asset["browser_download_url"]); b.raise_for_status()
-        if len(b.content) > MAX_PACKAGE: raise UpdateError("release asset too large")
-        res["staged"] = stage_file(b.content, origin="github", extra={"release": latest, "asset": asset["name"]})
-        return res
+async def check_github(repo, download=True, channel="stable", proxy=""):
+    """Compatibility wrapper (pre-1.8.1 callers): newest release → dict; optionally downloads + stages the package.
+    The robust implementation (ETag cache, retries, fallbacks, certifi, proxies) lives in jiv/releases.py."""
+    from . import releases as R
+    try: rel = await R.find_release(repo, channel, proxy)
+    except R.CheckError as e:
+        if e.kind == "not_found":
+            owner, name = parse_repo(repo)
+            return {"available": False, "repo": f"{owner}/{name}", "message": f"No releases published yet (or {owner}/{name} is private/not found)."}
+        if e.kind == "rate_limited": return {"available": False, "repo": repo, "error": e.message}
+        raise UpdateError(e.message)
+    latest = rel["version"]
+    res = {"repo": rel["repo"], "latest": latest, "current": __version__, "notes": rel["notes"], "url": rel["url"], "prerelease": rel["prerelease"],
+           "available": vtuple(latest) > vtuple(__version__), "source": rel["source"]}
+    if rel["installer"]: res["installer"] = {"name": rel["installer"]["name"], "url": rel["installer"]["url"], "size": rel["installer"]["size"], "version": latest}
+    if not res["available"]: res["message"] = f"You're up to date ({__version__})."; return res
+    pk = rel["package"]
+    if not pk:
+        res["message"] = (f"Version {latest} is a full reinstall: download and run its installer (JivSetup.exe)." if rel["installer"]
+                          else f"Version {latest} is out, but the release has no .jivupdate file."); return res
+    res["package"] = {"name": pk["name"], "url": pk["url"], "size": pk["size"]}
+    if not download: return res
+    d = data_dir() / "updates" / "downloads"
+    try: path = await R.download(pk["url"], d / re.sub(r"[^A-Za-z0-9._-]", "_", pk["name"]), pk["size"], pk["sha256"], proxy=proxy)
+    except R.CheckError as e: raise UpdateError(e.message)
+    try: res["staged"] = stage_file(path, origin="github", extra={"release": latest, "asset": pk["name"]})
+    finally: Path(path).unlink(missing_ok=True)
+    return res

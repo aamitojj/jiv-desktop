@@ -655,15 +655,11 @@ async def updates_installer(req: Request):
     if not inst: raise HTTPException(400, "No installer found. Click 'Check for updates' first.")
     if d.get("approved") is not True:
         db.audit("user", "run_installer", {"name": inst["name"]}, "denied"); raise HTTPException(400, "This needs your permission first.")
-    import httpx
-    dest = data_dir() / "updates" / "installers"; dest.mkdir(parents=True, exist_ok=True)
-    path = dest / re.sub(r"[^A-Za-z0-9._-]", "_", inst["name"])
-    async with httpx.AsyncClient(timeout=600, follow_redirects=True) as c:
-        async with c.stream("GET", inst["url"]) as r:
-            r.raise_for_status()
-            with open(path, "wb") as f:
-                async for chunk in r.aiter_bytes(): f.write(chunk)
-    if path.read_bytes()[:2] != b"MZ": path.unlink(); raise HTTPException(400, "Downloaded file is not a Windows program.")
+    item = next((x for x in [(MGR.rel or {}).get("installer")] if x and x.get("url") == inst["url"]), None) or \
+           {"name": inst["name"], "url": inst["url"], "size": inst.get("size", 0), "sha256": ""}
+    res = await MGR.run_download("installer", item=item)
+    if res.get("state") != "ready": raise HTTPException(400, res.get("message") or "Download failed.")
+    path = Path(res["path"])
     run = os.name == "nt" or os.environ.get("JIV_INSTALLER_RUN_CMD")
     db.audit("user", "run_installer", {"name": inst["name"], "version": inst.get("version"), "path": str(path)}, "allowed",
              "started" if run else "downloaded only (not Windows)")
@@ -690,7 +686,7 @@ async def updates_state():
     return {"version": __version__, "staged": UP.staged_list(), "backups": UP.list_backups(), "state": UP.read_state(),
             "repo": UP.effective_repo(cfg.get("update_repo")), "repo_is_default": not (cfg.get("update_repo") or "").strip(),
             "default_repo": UP.DEFAULT_REPO, "auto_install_signed": cfg.get("auto_install_signed"),
-            "restart_supported": _restart_supported(), "frozen": FROZEN, "notice": UPDATE_NOTICE, "layout": UP.layout(), "installer": LAST_INSTALLER, "app_dir": str(UP.APP_DIR)}
+            "restart_supported": _restart_supported(), "frozen": FROZEN, "notice": UPDATE_NOTICE, "check": MGR.public(), "layout": UP.layout(), "installer": LAST_INSTALLER, "app_dir": str(UP.APP_DIR)}
 
 @app.get("/api/updates/staged/{sid}")
 async def updates_one(sid: str):
@@ -704,17 +700,62 @@ async def updates_upload(req: Request):
     if len(body) > UP.MAX_PACKAGE: raise HTTPException(400, "file too large")
     return _pkg_view(UP.stage_file(body, origin="upload", extra={"filename": req.headers.get("x-filename", "update.jivupdate")[:120]}))
 
+def _sync_installer(pub):
+    global LAST_INSTALLER
+    i = pub.get("installer")
+    LAST_INSTALLER = {"name": i["name"], "url": i["url"], "size": i.get("size", 0), "version": pub.get("latest")} if i and pub.get("available") else {}
+
+@app.get("/api/updates/status")
+async def updates_status():
+    pub = MGR.public(); _sync_installer(pub); return pub
+
 @app.post("/api/updates/check")
-async def updates_check():
-    repo = UP.effective_repo(cfg.get("update_repo"))  # empty = the official public repo
-    try:
-        global LAST_INSTALLER
-        r = await UP.check_github(repo)
-        LAST_INSTALLER = r.get("installer") or {}
-        if r.get("staged"): r["staged"] = _pkg_view(r["staged"])
-        return {"configured": True, **r}
-    except UpdateError as e: return {"configured": True, "error": str(e)}
-    except Exception as e: return {"configured": True, "error": f"Could not reach GitHub: {type(e).__name__}: {str(e)[:200]}"}
+async def updates_check(req: Request):
+    """'Check now'. download=true (default, pre-1.8.1 behaviour) also downloads + stages the package; the new UI sends download=false."""
+    try: d = await req.json()
+    except Exception: d = {}
+    pub = await MGR.check(manual=True); _sync_installer(pub)
+    repo = pub["repo"]
+    if not pub["last_ok"]:
+        err = pub["last_error"] or {}
+        if err.get("kind") == "not_found":
+            return {"configured": True, "available": False, "repo": repo, "message": f"No releases published yet (or {repo} is private/not found).", "check": pub}
+        return {"configured": True, "error": err.get("message", "Update check failed."), "kind": err.get("kind"), "check": pub}
+    r = {"configured": True, "repo": repo, "latest": pub["latest"], "current": pub["current"], "notes": pub["notes"], "url": pub["url"],
+         "available": pub["available"], "skipped": pub["skipped"], "source": pub["source"], "warning": pub["warning"], "check": pub}
+    if pub["installer"]: r["installer"] = {"name": pub["installer"]["name"], "url": pub["installer"]["url"], "size": pub["installer"].get("size", 0), "version": pub["latest"]}
+    if not pub["available"]: r["message"] = f"You're up to date ({__version__})."; return r
+    if pub["package"]: r["package"] = {k: pub["package"][k] for k in ("name", "url", "size")}
+    if pub["needs_installer"] or not pub["package"]:
+        r["message"] = (f"Version {pub['latest']} is a full reinstall: download and run its installer (JivSetup.exe)." if pub["installer"]
+                        else f"Version {pub['latest']} is out, but the release has no .jivupdate file."); return r
+    if d.get("download", True):
+        st = await MGR.run_download("package")
+        if st.get("state") == "ready":
+            try: r["staged"] = _pkg_view(UP.staged(st["staged_id"])[1])
+            except Exception as e: r["error"] = str(e)
+        else: r["error"] = st.get("message", "Download failed")
+    return r
+
+@app.post("/api/updates/download")
+async def updates_download(req: Request):
+    """Background download with progress (poll /api/updates/status). then_apply=true is 'Update now' (needs approved=true, i.e. the user's click)."""
+    d = await req.json(); kind = "installer" if d.get("kind") == "installer" else "package"; then_apply = bool(d.get("then_apply"))
+    pub = MGR.public()
+    if then_apply and d.get("approved") is not True:
+        db.audit("user", "update_now", {"version": pub.get("latest")}, "denied"); raise HTTPException(400, "This needs your permission first.")
+    if not pub["available"]: raise HTTPException(400, "No update is waiting. Click 'Check now' first.")
+    if kind == "package" and (pub["needs_installer"] or not pub["package"]): raise HTTPException(400, "This version needs the full installer instead.")
+    if kind == "installer" and not pub["installer"]: raise HTTPException(400, "This release has no installer.")
+    if MGR.busy(): return {"download": MGR.dl}
+    if then_apply: db.audit("user", "update_now", {"version": pub["latest"], "channel": pub["channel"]}, "allowed")
+    MGR.start_download(kind, then_apply); return {"download": MGR.dl}
+
+@app.post("/api/updates/skip")
+async def updates_skip(req: Request):
+    d = await req.json(); v = (d.get("version") or "").strip()
+    if v and not re.fullmatch(r"[\w.+-]{1,40}", v): raise HTTPException(400, "bad version")
+    MGR.skip(v); db.audit("user", "skip_update" if v else "unskip_update", {"version": v}, "allowed"); return MGR.public()
 
 @app.post("/api/updates/discard/{sid}")
 async def updates_discard(sid: str):
@@ -777,30 +818,53 @@ async def updates_settings(req: Request):
         upd["update_repo"] = r
     if "auto_install_signed" in d: upd["auto_install_signed"] = bool(d["auto_install_signed"])
     if "update_test_cmd" in d: upd["update_test_cmd"] = str(d["update_test_cmd"])[:500]
-    cfg.update(upd); return {"ok": True}
+    if "update_auto_check" in d: upd["update_auto_check"] = bool(d["update_auto_check"])
+    if "update_notify_desktop" in d: upd["update_notify_desktop"] = bool(d["update_notify_desktop"])
+    if "update_check_hours" in d:
+        try: upd["update_check_hours"] = max(1, min(168, float(d["update_check_hours"])))
+        except (TypeError, ValueError): raise HTTPException(400, "interval must be a number of hours (1-168)")
+    if "update_channel" in d:
+        if d["update_channel"] not in ("stable", "beta"): raise HTTPException(400, "channel must be stable or beta")
+        upd["update_channel"] = d["update_channel"]
+    if "update_proxy" in d:
+        px = (d["update_proxy"] or "").strip()
+        if px and not re.match(r"^(https?|socks5h?)://[^\s]+$", px): raise HTTPException(400, "Proxy must look like http://host:port (or socks5://host:port)")
+        upd["update_proxy"] = px
+    changed = any(cfg.get(k) != v for k, v in upd.items() if k in ("update_channel", "update_repo", "update_proxy"))
+    cfg.update(upd)
+    if changed: MGR.rel = None; MGR.dl = {"state": "idle"}
+    return {"ok": True}
 
 def _idle():
     return not RUNS and not perms.pending and not batch.busy() and _time.time() - LAST_ACTIVITY["t"] >= float(os.environ.get("JIV_IDLE_SECS", 120))
 
-async def auto_update_loop():
-    await asyncio.sleep(float(os.environ.get("JIV_UPDATE_FIRST_CHECK", 60)))
-    while True:
-        try:
-            if cfg.get("auto_install_signed") and _restart_supported():
-                r = await UP.check_github(UP.effective_repo(cfg.get("update_repo")))
-                st = r.get("staged")
-                if st and st.get("ok") and st.get("signed"):
-                    UPDATE_NOTICE.clear(); UPDATE_NOTICE.update(id=st["id"], version=r["latest"], status="waiting_idle",
-                        message=f"Signed update {r['latest']} downloaded — it will install and restart Jiv when you're idle.")
-                    while not _idle(): await asyncio.sleep(5)
-                    UPDATE_NOTICE["status"] = "installing"
-                    await _apply(st["id"], False, actor="auto-update")
-                elif st:
-                    UPDATE_NOTICE.clear(); UPDATE_NOTICE.update(id=st["id"], version=r.get("latest"), status="needs_review",
-                        message=f"Update {r.get('latest')} found but it is not signed by the Jiv key — review it on the Updates page.")
-        except Exception as e:
-            UPDATE_NOTICE.update(status="error", message=f"Auto-update check failed: {str(e)[:200]}")
-        await asyncio.sleep(float(os.environ.get("JIV_UPDATE_INTERVAL", 6 * 3600)))
+async def auto_install_hook(m):
+    """After each automatic check. Opt-in 'auto-install signed updates when idle' (pre-1.8.1 setting) still works."""
+    try:
+        pub = m.public()
+        if not (cfg.get("auto_install_signed") and _restart_supported()): return
+        if not pub["notify"] or pub["needs_installer"] or not pub["package"]: return
+        st = next((x for x in UP.staged_list() if x.get("release") == pub["latest"] and x.get("origin") == "github" and x.get("ok") and not x.get("applied")), None)
+        if not st:
+            dl = await m.run_download("package")
+            if dl.get("state") != "ready": return
+            st = UP.staged(dl["staged_id"])[1]
+        if st.get("ok") and st.get("signed"):
+            UPDATE_NOTICE.clear(); UPDATE_NOTICE.update(id=st["id"], version=pub["latest"], status="waiting_idle",
+                message=f"Signed update {pub['latest']} downloaded — it will install and restart Jiv when you're idle.")
+            while not _idle(): await asyncio.sleep(5)
+            UPDATE_NOTICE["status"] = "installing"
+            await _apply(st["id"], False, actor="auto-update")
+        else:
+            UPDATE_NOTICE.clear(); UPDATE_NOTICE.update(id=st["id"], version=pub["latest"], status="needs_review",
+                message=f"Update {pub['latest']} found but it is not signed by the Jiv key — review it on the Updates page.")
+    except UpdateError as e:
+        UPDATE_NOTICE.update(status="error", message=f"Auto-update failed: {str(e)[:200]}")
+    except Exception as e:
+        UPDATE_NOTICE.update(status="error", message=f"Auto-update check failed: {str(e)[:200]}")
+
+from .update_manager import UpdateManager
+MGR = UpdateManager(cfg, apply_cb=lambda sid: _apply(sid, False, actor="user"), auto_hook=auto_install_hook, audit=lambda *a, **k: db.audit(*a, **k))
 
 @app.on_event("startup")
 async def _startup_batch(): batch.start()
@@ -946,4 +1010,4 @@ async def _startup_updates():
     st = UP.read_state()
     if st.get("status") == "pending" and st.get("to_version") == __version__ and not os.environ.get("JIV_LAUNCH"):
         UP.write_state(status="ok", message=f"Updated to {__version__}")
-    asyncio.create_task(auto_update_loop())
+    asyncio.create_task(MGR.loop())
