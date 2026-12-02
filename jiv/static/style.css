@@ -456,3 +456,35 @@ input[type=range]{accent-color:var(--accent);border:0;padding:0;background:none}
 @media (prefers-reduced-motion:reduce){.toast,.ubadge,.upd-hud button.pulse,.upd-hud.busy .upd-state .jic{animation:none}}
 [data-theme=light] .toast{background:#fff4f2;color:var(--text)}[data-theme=light] .upd-hud{background:var(--panel2)}
 .side-foot .ubadge{margin-left:4px}
+
+/* ---- 1.9.0 prompts + adult studio (red HUD) ---- */
+.pr-cats{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 12px}.pr-cats button{font-size:12px}.pr-cats button.on{background:linear-gradient(180deg,var(--accent-hot),#9c0000);border-color:var(--accent);color:#fff}
+.pr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.pr-card{background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--accent-deep);padding:10px 12px;cursor:pointer;clip-path:polygon(0 0,calc(100% - var(--c)) 0,100% var(--c),100% 100%,0 100%);transition:border-color .15s,box-shadow .15s}
+.pr-card:hover{border-color:var(--accent);box-shadow:var(--glow)}
+.pr-title{font-family:var(--f-head);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px}
+.pr-meta{display:flex;gap:6px;align-items:center;margin-bottom:6px}.pr-meta .tag{margin-left:0}
+.pr-snip{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.pr-fill{border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--panel2);padding:12px 14px;margin:12px 0}.pr-fill h3{margin:0 0 8px}
+.pr-fill .row{grid-template-columns:130px 1fr}.pr-preview{margin:8px 0}.pr-preview pre{max-height:180px;overflow:auto}
+.pr-row{display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--border);padding:8px 0}
+.pr-ab{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}.pr-ab textarea{width:100%}
+.pr-lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pr-out{border:1px solid var(--border);background:var(--code);padding:8px 10px;max-height:300px;overflow:auto}
+.pr-notes{margin:6px 0 10px;padding-left:18px;color:var(--muted);font-size:13px}.pr-notes li{margin:2px 0}
+.pr-q{border-left:3px solid var(--warn);padding:4px 10px;margin:8px 0;font-size:13px}.pr-q ul{margin:4px 0;padding-left:18px}
+.pr-tbl{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}.pr-tbl th,.pr-tbl td{border:1px solid var(--border);padding:5px 9px;text-align:left}.pr-tbl th{background:var(--panel2);font-family:var(--f-head);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.pr-tbl tr.win td{background:rgba(255,26,26,.12)}
+.pr-prof{border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--panel2);padding:10px 14px;margin:8px 0}
+#modalCard.prompts,#modalCard.adult{max-height:92vh;overflow:auto}
+.ad-limits{border:1px solid var(--accent);background:linear-gradient(180deg,rgba(255,26,26,.10),transparent);padding:8px 14px;margin:8px 0;font-size:13px}.ad-limits ul{margin:6px 0 2px;padding-left:18px}.ad-limits li{margin:2px 0}
+.ad-note{border-left:3px solid var(--warn);background:var(--panel2);padding:8px 12px;margin:8px 0;font-size:13px;color:var(--muted)}
+.ad-chk{margin:8px 0;align-items:flex-start}.ad-chk input{margin-top:4px}
+.ad-char{border:1px solid var(--border);border-left:3px solid var(--accent-deep);padding:8px;margin:0 0 8px;background:var(--panel2)}.ad-char .hstack{margin:3px 0}.ad-char input{min-width:0}
+#adChars{display:flex;flex-direction:column}
+.ad-conts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.ad-tier{border:1px solid var(--border);padding:8px 12px;margin:8px 0;background:var(--panel2)}.ad-tier.fits{border-color:var(--accent);box-shadow:var(--glow)}.ad-model{margin:6px 0}.ad-model code{font-size:12px;color:var(--accent2);margin-left:6px}
+.story-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px max(22px,calc(50% - 400px));border-top:1px solid var(--border);background:var(--panel)}.story-bar button{font-size:11.5px;padding:4px 9px}
+.tunedchip{margin:4px 0;color:var(--muted)}.tunedchip summary{cursor:pointer;font-size:12px;display:flex;gap:6px;align-items:center}.tunedchip ul{margin:4px 0;padding-left:18px}
+@media (max-width:760px){.pr-ab{grid-template-columns:1fr}}
+[data-theme=light] .pr-card,[data-theme=light] .ad-tier{background:var(--panel)}

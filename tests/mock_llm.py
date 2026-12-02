@@ -24,6 +24,18 @@ def plan(msgs):
         if "DENIED" in c: return ("text", "Okay — you denied that, so I didn't do it. Want me to try something else?")
         return ("text", f"Done. Here's what I got:\n\n```\n{c[:300]}\n```\n**All good.**")
     content = last["content"]
+    # 1.9.0 helper passes (pro improve / adult refine / verify / long-chat summary / story scene)
+    import json as _j9
+    if sysmsg.startswith("You turn a rough request into a precise prompt"):
+        raw = str(content).split("Rough request:\n", 1)[-1].strip()
+        return ("text", _j9.dumps({"improved": f"{raw[0].upper() + raw[1:]}.\nGive a short answer first, then 3 bullet points with a concrete example each. Keep it under 150 words.",
+                                   "changes": ["Added an output format (answer first, 3 bullets)", "Added a length limit", "Kept your wording and intent"], "questions": ["Who is the audience?"]}))
+    if sysmsg.startswith("You rewrite rough story ideas"):
+        return ("text", "Characters: Mara (34) and Jonas (36), fictional adults.\nSetting: a hotel bar at a conference, late evening.\nPoint of view: third person limited, past tense. Tone: slow-burn, witty. Heat: 3. Pacing: slow.\nBeats: first glance across the bar; banter that turns personal; the walk to the elevator; a pause at her door; the kiss.")
+    if sysmsg.startswith("You check another assistant's answer"): return ("text", '{"ok": true, "issues": [], "corrected": ""}')
+    if sysmsg.startswith("Summarise this earlier part"): return ("text", "- The user asked several study questions and Jiv answered them.\n- Key decision: keep answers short.")
+    if "Story notes (keep consistent)" in sysmsg and isinstance(content, str):
+        return ("text", "Elena laughed and set her glass down. \"You haven't changed,\" she said, and Marcus held her gaze a moment longer than he meant to.\n\nThe city hummed below the rooftop. He stepped closer, close enough to catch her perfume, and she did not step back. When he finally kissed her it was slow and certain, her hand curling into his collar, the rest of the evening forgotten.")
     # 1.5.4 prompt-improve step (tool-free JSON rewrite)
     if isinstance(content, str) and content.startswith("Rewrite this user message:"):
         raw = content.split("Rewrite this user message:", 1)[1].strip()

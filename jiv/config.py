@@ -65,6 +65,19 @@ DEFAULTS = {
     "summary_sentences": 8,
     "summary_mode": "extractive", # extractive works with no AI
     "polish_english": True,       # 1.6.2: polish Jiv's own replies (not user text)
+    # 1.9.0 prompt engineering
+    "pk_enabled": True,           # per-model-family prompt tips, task guides, examples (fitted to a character budget)
+    "pk_tune": True,              # per-task sampling (code/facts low, creative high; Qwen3/R1/OpenAI-reasoning aware)
+    "answer_length": "auto",      # auto | short | normal | detailed   (also inline: /short /detailed)
+    "plan_mode": "auto",          # auto | on | off  - plan briefly before answering multi-part requests
+    "verify_mode": "off",         # off | auto | always - optional self-check pass (also inline: /check)
+    "summarize_history": True,    # summarise older turns when the chat outgrows the context budget
+    "summarize_with_model": True, # use the model for that summary (extractive fallback when it fails)
+    "context_budget_chars": 0,    # 0 = automatic by model size
+    "max_tokens": 0,              # 0 = no cap
+    "adult_mode": False,          # 1.9.0: adult creative-writing mode - opt-in, off by default, needs the 18+ confirmation endpoint
+    "adult_confirmed": False,
+    "adult_confirmed_at": 0,
     # 1.7.0 trading analysis (analysis only – Jiv never places orders)
     "trade_auto": True,           # wake at 9:00 / 9:15 / 15:00 / 15:30 IST on NSE trading days while Jiv is open
     "trade_watchlist": ["NIFTY", "BANKNIFTY", "RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"],

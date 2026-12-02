@@ -69,6 +69,12 @@ async def settings(req: Request):
     d = await req.json()
     if str(d.get("api_key", "")).startswith("••••"): d.pop("api_key")
     for k in [k for k in d if str(k).startswith("trade_")]: d.pop(k)   # trading settings go through /api/trade/settings
+    for k in [k for k in d if str(k).startswith("adult_")]: d.pop(k)   # 1.9.0: adult mode changes only through /api/adult/enable (18+ confirmation) and /api/adult/disable
+    if d.get("answer_length") not in (None, "auto", "short", "normal", "detailed"): d.pop("answer_length")
+    if d.get("verify_mode") not in (None, "off", "auto", "always"): d.pop("verify_mode")
+    if d.get("plan_mode") not in (None, "auto", "on", "off"): d.pop("plan_mode")
+    if "context_budget_chars" in d: d["context_budget_chars"] = max(0, min(200000, int(float(d["context_budget_chars"] or 0))))
+    if "max_tokens" in d: d["max_tokens"] = max(0, min(32768, int(float(d["max_tokens"] or 0))))
     if "temperature" in d: d["temperature"] = max(0.0, min(2.0, float(d["temperature"])))
     if "model" in d and not str(d.get("model") or "").strip(): d.pop("model")   # never wipe the model with an empty pick
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
@@ -222,7 +228,11 @@ async def languages_job(jid: str):
 async def ren_conv(cid: str, req: Request): db.rename_conv(cid, (await req.json())["title"]); return {"ok": True}
 
 @app.delete("/api/conversations/{cid}")
-async def del_conv(cid: str): db.delete_conv(cid); return {"ok": True}
+async def del_conv(cid: str):
+    db.delete_conv(cid)
+    try: stories.delete(cid)
+    except Exception: pass
+    return {"ok": True}
 
 @app.get("/api/audit")
 async def audit(): return db.audit_log()
@@ -1011,3 +1021,210 @@ async def _startup_updates():
     if st.get("status") == "pending" and st.get("to_version") == __version__ and not os.environ.get("JIV_LAUNCH"):
         UP.write_state(status="ok", message=f"Updated to {__version__}")
     asyncio.create_task(MGR.loop())
+
+
+# ================= 1.9.0 prompt engineering + adult creative mode =================
+from . import promptkit as PK, prompt_library as PL, abtest as AB, adult as AD, prompt_improve as PIMP
+prompt_store = PL.PromptStore(data_dir() / "prompts.json")
+stories = AD.StoryStore(data_dir() / "stories.json"); runner.stories = stories
+
+def _adult_on(): return AD.enabled(cfg)
+def _need_adult():
+    if not _adult_on(): raise HTTPException(403, "Adult creative-writing mode is off. Turn it on in Settings (18+ confirmation required).")
+
+@app.get("/api/prompts/library")
+async def prompts_library():
+    return {"builtin": PL.builtin(_adult_on()), "mine": prompt_store.list(), "adult": _adult_on(),
+            "tasks": {k: {"temperature": v["temp"], "top_p": v["top_p"], "guide": v["guide"]} for k, v in PK.TASKS.items()}}
+
+@app.post("/api/prompts/render")
+async def prompts_render(req: Request):
+    d = await req.json()
+    tpl = d.get("template")
+    if d.get("id"):
+        t = PL.get_builtin(d["id"], _adult_on()) or next((p for p in prompt_store.list() if p["id"] == d["id"]), None)
+        if not t: raise HTTPException(404, "unknown prompt")
+        tpl = t["template"]
+        if not t.get("builtin"): prompt_store.use(t["id"])
+    text, missing = PL.render(tpl or "", d.get("values") or {})
+    blk = AD.guard_input(text)           # a filled-in template is checked like any message
+    return {"text": text, "missing": missing, "blocked": bool(blk), "reply": blk["reply"] if blk else None, "task": PK.classify_task(text), "vars": PL.variables(tpl or "")}
+
+@app.post("/api/prompts/mine")
+async def prompts_mine_save(req: Request):
+    d = await req.json()
+    if AD.guard_input(str(d.get("template") or "")): raise HTTPException(400, "That prompt breaks Jiv's hard limits and was not saved.")
+    try: return prompt_store.save(d.get("title"), d.get("template"), d.get("category") or "My prompts", d.get("task") or "chat", d.get("id"), d.get("length") or "normal")
+    except ValueError as e: raise HTTPException(400, str(e))
+
+@app.delete("/api/prompts/mine/{pid}")
+async def prompts_mine_delete(pid: str): return {"ok": prompt_store.delete(pid)}
+
+@app.post("/api/prompts/improve")
+async def prompts_improve(req: Request):
+    d = await req.json()
+    text = str(d.get("text") or "").strip()
+    if not text: raise HTTPException(400, "empty prompt")
+    base, key, model = cfg.get("base_url"), cfg.get("api_key", ""), cfg.get("model")
+    res = await PIMP.pro_improve(text, base=base, key=key, model=model, timeout=float(cfg.get("prompt_improve_timeout", 25) or 25) + 10, task=d.get("task") or None)
+    db.audit("Prompts", "pro_improve", {"status": res["status"], "original": text[:200]}, "ok")
+    return res
+
+async def _run_prompt(prompt, system="", task=None):
+    """Non-streaming helper for compare/A-B on the selected model, with the same per-task tuning as chat. Returns (text, error)."""
+    base, key, model = cfg.get("base_url"), cfg.get("api_key", ""), cfg.get("model")
+    if not model: return "", "no model selected"
+    prof = PK.family_profile(model, base); task = task or PK.classify_task(prompt)
+    tune = PK.tune(prof, task, float(cfg.get("temperature", 0.7)), enabled=cfg.get("pk_tune", True))
+    msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+    msgs = PK.shape_messages(prof, msgs)
+    text = ""
+    try:
+        async for kind, val in P.stream_chat(base, key, model, msgs, tune["temperature"], None, timeout=90, extra={"top_p": tune.get("top_p")}):
+            if kind == "text": text += val
+    except Exception as e: return text, f"{type(e).__name__}: {str(e)[:160]}"
+    from .agent import strip_think
+    return strip_think(text), None
+
+@app.post("/api/prompts/compare")
+async def prompts_compare(req: Request):
+    """Run two prompts on the selected model, side by side, with simple automatic metrics. Hard limits apply to both."""
+    d = await req.json(); a, b = str(d.get("a") or "").strip(), str(d.get("b") or "").strip()
+    if not a or not b: raise HTTPException(400, "give two prompts")
+    for t in (a, b):
+        blk = AD.guard_input(t)
+        if blk: return {"blocked": True, "reply": blk["reply"]}
+    task = d.get("task") or None
+    (ta, ea), (tb, eb) = await asyncio.gather(_run_prompt(a, task=task), _run_prompt(b, task=task))
+    def met(t):
+        obj, rep = PK.repair_json(t)
+        return {"words": AB.words(t), "chars": len(t), "json": obj is not None, "json_repaired": bool(rep)}
+    return {"a": {"prompt": a, "output": ta, "error": ea, "metrics": met(ta)}, "b": {"prompt": b, "output": tb, "error": eb, "metrics": met(tb)},
+            "task": task or PK.classify_task(a), "model": cfg.get("model")}
+
+DEMO_AB = {"variants": [{"id": "plain", "user": "Extract the name and deadline: {input}"},
+                        {"id": "contract", "system": "Reply with ONLY one JSON object with these fields: {\"name\": string, \"deadline\": string}. No markdown, no commentary.", "user": "{input}"}],
+           "cases": [{"id": "c1", "input": "Send the report to Sarah by Friday.", "checks": [{"json": {"type": "object", "required": ["name", "deadline"]}}]},
+                     {"id": "c2", "input": "Ask Sarah about the budget before Friday.", "checks": [{"json": {"type": "object", "required": ["name", "deadline"]}}, {"max_words": 20}]}]}
+
+@app.post("/api/prompts/ab")
+async def prompts_ab(req: Request):
+    """A/B harness. models='mock' (deterministic mock models, no AI needed) or 'selected' (your model; at most 24 calls)."""
+    d = await req.json(); spec = d.get("spec") or DEMO_AB
+    if len(spec.get("variants", [])) < 2 or len(spec.get("cases", [])) < 1: raise HTTPException(400, "need at least 2 variants and 1 case")
+    if len(spec["variants"]) > 4 or len(spec["cases"]) > 6: raise HTTPException(400, "at most 4 variants and 6 cases")
+    for v in spec["variants"]:
+        if AD.guard_input(" ".join(str(v.get(k) or "") for k in ("system", "user"))): raise HTTPException(400, "A variant breaks Jiv's hard limits.")
+    if d.get("models", "mock") == "selected":
+        if not cfg.get("model"): raise HTTPException(400, "no model selected")
+        async def real(msgs):
+            sysm = next((m["content"] for m in msgs if m["role"] == "system"), "")
+            t, e = await _run_prompt(msgs[-1]["content"], sysm)
+            if e: raise RuntimeError(e)
+            return t
+        models = {str(cfg.get("model")): real}
+    else: models = {"mock-literal (small)": AB.mock_literal, "mock-chatty (cloud)": AB.mock_chatty}
+    res = await AB.run_ab(spec, models, runs=1)
+    return {**res, "report": AB.report(res), "mock": d.get("models", "mock") != "selected"}
+
+@app.get("/api/prompts/profile")
+async def prompts_profile(model: str = ""):
+    """What Jiv does differently for this model: family, placement of the system prompt, tuned settings per task."""
+    model = model or cfg.get("model") or ""
+    prof = PK.family_profile(model, cfg.get("base_url") or "")
+    ut = float(cfg.get("temperature", 0.7))
+    tuned = {t: PK.tune(prof, t, ut, enabled=cfg.get("pk_tune", True)) for t in PK.TASKS}
+    return {"model": model, "profile": {k: prof[k] for k in ("family", "label", "cloud", "small", "system_in_user", "few_shot", "cot", "no_sampling", "tip")},
+            "tuned": tuned, "prompt_budget_chars": PK.system_budget(prof), "context_budget_chars": PK.default_context_budget(prof, cfg.get("context_budget_chars", 0)),
+            "settings": {k: cfg.get(k) for k in ("pk_enabled", "pk_tune", "answer_length", "plan_mode", "verify_mode", "summarize_history", "summarize_with_model", "context_budget_chars", "max_tokens")}}
+
+# ---- adult creative-writing mode (opt-in; hard limits enforced in code) ----
+@app.get("/api/adult/status")
+async def adult_status():
+    base = cfg.get("base_url") or ""
+    return {"enabled": _adult_on(), "confirmed_at": cfg.get("adult_confirmed_at") or 0, "cloud": PK.is_cloud_url(base), "provider": cfg.get("provider"), "model": cfg.get("model"),
+            "limits": [t for _, t in AD.LIMITS], "cloud_note": AD.CLOUD_NOTE}
+
+@app.post("/api/adult/enable")
+async def adult_enable(req: Request):
+    d = await req.json()
+    if d.get("confirm_18") is not True or d.get("fictional_adults_only") is not True:
+        raise HTTPException(400, "Both confirmations are required: you are 18 or older, and you will only write about fictional, consenting adults.")
+    import time as _t
+    cfg.update({"adult_mode": True, "adult_confirmed": True, "adult_confirmed_at": int(_t.time())})
+    db.audit("Adult mode", "enable", {"confirm_18": True, "fictional_adults_only": True}, "ok")
+    return await adult_status()
+
+@app.post("/api/adult/disable")
+async def adult_disable():
+    cfg.update({"adult_mode": False, "adult_confirmed": False, "adult_confirmed_at": 0})
+    db.audit("Adult mode", "disable", {}, "ok")
+    return await adult_status()
+
+@app.get("/api/adult/studio")
+async def adult_studio():
+    _need_adult()
+    prof = PK.family_profile(cfg.get("model") or "", cfg.get("base_url") or "")
+    return {"tones": AD.TONES, "heats": AD.HEATS, "pacings": AD.PACINGS, "lengths": AD.LENGTHS, "povs": AD.POVS, "tenses": AD.TENSES,
+            "continuations": [{"key": k, "label": l, "text": t} for k, l, t in AD.CONTINUATIONS], "limits": [t for _, t in AD.LIMITS],
+            "templates": [t for t in PL.builtin(True) if t["category"] == "Adult studio"], "tips": AD.model_tips(prof["family"]), "family": prof["family"],
+            "cloud": PK.is_cloud_url(cfg.get("base_url") or ""), "cloud_note": AD.CLOUD_NOTE}
+
+@app.post("/api/adult/story")
+async def adult_story(req: Request):
+    _need_adult()
+    d = await req.json(); setup = d.get("setup") or {}
+    ok, err, cats = AD.guard_story_setup(setup)
+    if not ok:
+        db.audit("Adult mode", "story_setup_blocked", {"categories": cats}, "blocked")
+        raise HTTPException(400, err)
+    ns = AD.normalize_setup(setup)
+    conv = db.create_conv(db.main_agent()["id"], (ns["title"] or "Story")[:48])
+    cid = conv["id"] if isinstance(conv, dict) else conv
+    stories.put(cid, ns)
+    return {"conv_id": cid, "opening": AD.opening_request(ns), "setup": ns}
+
+@app.get("/api/adult/story/{cid}")
+async def adult_story_get(cid: str):
+    _need_adult(); s = stories.get(cid)
+    if not s: raise HTTPException(404, "not a story chat")
+    return s
+
+@app.post("/api/adult/card")
+async def adult_card(req: Request):
+    _need_adult(); d = await req.json()
+    ok, err, cats = AD.guard_story_setup(d.get("setup") or {})
+    if not ok: raise HTTPException(400, err)
+    return {"card": AD.character_card(d["setup"])}
+
+@app.post("/api/adult/refine")
+async def adult_refine(req: Request):
+    """Refine a rough adult-fiction idea into a structured scene brief. Input and output both pass the hard-limit checks. Uses the SELECTED model only."""
+    _need_adult(); d = await req.json(); rough = str(d.get("text") or "").strip()
+    if not rough: raise HTTPException(400, "write your idea first")
+    blk = AD.guard_input(rough, story=True)
+    if blk: return {"status": "blocked", "original": rough, "refined": "", "reply": blk["reply"]}
+    base, key, model = cfg.get("base_url"), cfg.get("api_key", ""), cfg.get("model")
+    out = AD.refine_offline(rough, d.get("setup"))
+    status = "offline"
+    if model:
+        raw, err = await PIMP.collect_chat(base, key, model, [{"role": "system", "content": AD.REFINE_SYSTEM}, {"role": "user", "content": rough[:1500]}], 0.7, 60)
+        from .agent import looks_like_refusal, strip_think
+        raw = strip_think(raw).strip()
+        if err: status = "offline"
+        elif not raw or looks_like_refusal(raw):   # a decline is shown as-is; no retry, no other model
+            return {"status": "declined", "original": rough, "refined": "", "reply": raw or AD.CLOUD_NOTE, "offline": out}
+        elif AD.guard_refined(raw): status = "offline"
+        else: out, status = raw, "used"
+    return {"status": status, "original": rough, "refined": out}
+
+@app.get("/api/adult/models")
+async def adult_models(mem_gb: float = -1):
+    _need_adult()
+    if mem_gb < 0:
+        try:
+            hw = await asyncio.to_thread(HW.detect); mem = max(MC._gpu_budget(hw), MC._ram_budget(hw))
+        except Exception: mem = None
+    else: mem = mem_gb
+    prof = PK.family_profile(cfg.get("model") or "", cfg.get("base_url") or "")
+    return {**AD.recommend_models(mem), "tips": AD.model_tips(prof["family"]), "current": cfg.get("model"), "family": prof["family"]}

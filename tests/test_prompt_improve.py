@@ -90,7 +90,7 @@ cfg = Cfg(base_url="http://127.0.0.1:9/v1", ollama_url="http://127.0.0.1:9", mod
 rnr = A.Runner(cfg, dbx, A.Permissions(cfg, dbx))
 CALLS = []; TOOLS = []
 ANSWER = {"qwen2.5:3b": []}
-def stream2(base, key, model, messages, temp=0.7, tools=None, timeout=180):
+def stream2(base, key, model, messages, temp=0.7, tools=None, timeout=180, extra=None):
     role = "improve" if messages and "Rewrite this user message" in (messages[-1].get("content") or "") else "answer"
     CALLS.append({"role": role, "model": model, "tools": tools, "last": messages[-1]["content"] if messages else "",
                   "sys": messages[0]["content"] if messages else ""})

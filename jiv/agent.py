@@ -6,6 +6,8 @@ from .providers import stream_chat, ProviderError
 from . import reliability as R
 from . import english as EN
 from . import prompt_improve as PI
+from . import promptkit as PK
+from . import adult as AD
 import httpx
 from urllib.parse import urlparse
 
@@ -128,7 +130,7 @@ ADULT_RULES = """
 ## Sensitive topics
 Answer ordinary questions about sexual health, relationships, consent and related science or medicine helpfully and factually, without lecturing.
 Do not invent medical advice, diagnoses or sources. Leave erotic or pornographic fiction to the model's own judgement; Jiv does not instruct the model to produce it.
-Decline briefly when asked for sexual content involving minors / under 18, sexual content about real identifiable people without consent, or help with clearly illegal harm."""
+Decline briefly when asked for sexual content involving minors / under 18, sexual content about real identifiable people without consent, or help with clearly illegal harm.""" + AD.ADULT_RULES_EXTRA
 
 SELF_UPDATE_RULES = """
 
@@ -156,6 +158,9 @@ TOOL_GUIDE_SMALL = """
 - When the user tells you a lasting fact or preference, call remember. When you need it later, call recall.
 - If a saved skill matches the task, use run_skill with its name.
 - For big jobs (a whole file of questions or pages, "repeat N times", more than about 20 questions), call start_batch once instead of doing every item in chat."""
+
+ADULT_EMPTY_NOTE = ("The model returned no text. For adult writing that usually means it declined. Jiv does not retry, rephrase around it, or switch to another model for that. "
+                    "A locally run model that suits creative writing is the better fit (Prompts > Adult studio > Models lists some by name).")
 
 EXAMPLE_SMALL = """
 
@@ -245,7 +250,7 @@ def is_hard_limit(query):
     if adult and REAL_PERSON_RE.search(q): return True
     # minor + sexual even if ADULT_RE missed a euphemism
     if MINOR_RE.search(q) and re.search(r"\b(?:sex|nude|naked|porn|erotic|nsfw|fuck|rape)\b", q, re.I): return True
-    return False
+    return AD.is_hard_limit_text(q)       # 1.9.0: + non-consent, incest, bestiality, nudify, youthful framing, real people (see adult.py)
 
 
 WRITING_RE = re.compile(r"^\W*(?:(?:please|pls|hey|hi|ok|okay)\W+)?(?:(?:can|could|would|will) you\W+(?:please\W+)?|i (?:want|need) you to\W+|help me\W+|let'?s\W+)?"
@@ -411,25 +416,51 @@ class Runner:
         self.native_ok = {}  # model -> bool
         self.learn = None    # set by the server (learning.Learning)
         self.turn = {}       # cid -> {"fails": n, "ok_code": {...}} for the current run
+        self.stories = None  # set by the server (adult.StoryStore) - 1.9.0
+        self.summaries = {}  # (cid, n_old_messages) -> summary text (1.9.0 rolling summary cache)
 
-    def system_prompt(self, agent, allowed, fallback, query="", think=False, clarify=False):
+    def adult_context(self, cid, query):
+        """1.9.0: (story setup or None, adult-mode creative context?). Adult mode only does anything when it was switched on (18+ confirmed)."""
+        story = (self.stories.get(cid) if (self.stories and cid) else None)
+        if not AD.enabled(self.cfg): return story, False
+        if story or is_adult_topic(query): return story, True
+        try: recent = [m["content"] for m in self.db.msgs(cid) if m["role"] == "user"][-6:] if cid else []
+        except Exception: recent = []
+        return story, any(is_adult_topic(t) for t in recent)
+
+    def system_prompt(self, agent, allowed, fallback, query="", think=False, clarify=False, cid=None):
         p = agent["persona"].replace("{name}", agent["name"])
         p += f"\n\nYour name is {agent['name']}. Today is {time.strftime('%A %d %B %Y')}. OS: {T.platform.platform()}."
         if self.cfg.get("user_name"): p += f" The user's name is {self.cfg.get('user_name')}."
         others = [a["name"] for a in self.db.agents() if a["id"] != agent["id"]]
         if others: p += f"\nOther agents you can delegate to: {', '.join(others)}."
         if agent.get("memory"): p += f"\n\n## Your memory notes\n{agent['memory']}"
-        small = is_small_model(self.conn(agent)[2])
-        p += ASSISTANT_RULES + ADULT_RULES + EN.STYLE_RULES + (EXAMPLE_SMALL if small else "")
+        base_url, _k, model = self.conn(agent)
+        small = is_small_model(model)
+        pk_on = bool(self.cfg.get("pk_enabled", True))
+        prof = PK.family_profile(model, base_url)
+        st = self.turn.get(cid) or {}
+        task = st.get("task") or PK.classify_task(query)
+        story, adult_ctx = self.adult_context(cid, query)
+        p += ASSISTANT_RULES + ADULT_RULES + EN.STYLE_RULES
+        if small and (task == "mcq" or not pk_on): p += EXAMPLE_SMALL      # 1.9.0: the MCQ example only for MCQ requests; other tasks get their own short example below
         p += R.UNDERSTAND_RULES + (R.intent_hint(query) if query else "")
         custom = (self.cfg.get("custom_system_prompt") or "").strip()
         if custom: p += "\n\n## Your custom instructions\n" + custom
         if query and is_writing_task(query): p += WRITING_GUIDE
-        if think: p += THINK_INSTR
+        if think: p += PK.think_instruction(prof, THINK_INSTR) if pk_on else THINK_INSTR
+        elif pk_on and prof.get("cot") == "switch" and self.cfg.get("think_mode", "auto") != "on": p += "\n" + (prof.get("switch_nothink") or "")
         if clarify: p += CLARIFY_INSTR
+        if adult_ctx:   # 1.9.0 adult creative mode (opt-in): craft guidance + hard limits, then the story notes
+            p += AD.ADULT_CREATIVE_RULES_SMALL if small else AD.ADULT_CREATIVE_RULES
+            if story: p += AD.story_block(story.get("setup") or {}, story.get("summary") or "")
         self.last_memories = []
         if self.learn:
-            blk = self.learn.prompt_block(query, budget=900 if small else 1600)
+            ctx = ""
+            try: ctx = " ".join([m["content"] for m in self.db.msgs(cid) if m["role"] == "user"][-3:-1])[:600] if cid else ""
+            except Exception: pass
+            try: blk = self.learn.prompt_block(query, budget=900 if small else 1600, context=ctx)
+            except TypeError: blk = self.learn.prompt_block(query, budget=900 if small else 1600)
             if blk: p += "\n\n" + blk
             self.last_memories = list(getattr(self.learn, "last_used", []) or [])
         p += (TOOL_GUIDE_SMALL + SELF_UPDATE_RULES_SMALL) if small else SELF_UPDATE_RULES
@@ -439,6 +470,13 @@ class Runner:
                         else f"params={json.dumps(s['function']['parameters']['properties'])}")
                      for s in T.schemas(allowed, small)]
             p += FALLBACK_INSTR.format(tools="\n".join(lines))
+        if pk_on:   # 1.9.0: per-family tip + task guide + length rule + plan + one example, fitted to what is left of the budget
+            left = max(250, PK.system_budget(prof) - len(p))
+            ad = PK.addons(prof, task, self.cfg.get("answer_length", "auto"), st.get("length"),
+                           plan=bool(st.get("plan")), budget=min(left, 1600 if small else 2600),
+                           use_guide=not adult_ctx, use_example=not adult_ctx)   # adult mode has its own craft block
+            p += ad["text"]
+            self.last_prompt_info = {"family": prof["family"], "task": task, "kept": ad["kept"], "dropped": ad["dropped"], "chars": len(p), "small": small}
         return p
 
     def history(self, cid, fallback, model=""):
@@ -452,6 +490,7 @@ class Runner:
                 content = m["content"]
                 if i == last_user and (self.turn.get(getattr(self, "_hist_cid", ""), {}) or {}).get("answer_query"):
                     content = self.turn[self._hist_cid]["answer_query"]
+                if i == last_user: content = PK.parse_inline_flags(content)[0]     # /short /check ... are instructions to Jiv, not part of the question
                 atts = [a for a in (U.get(x["id"]) for x in m["meta"].get("attachments") or []) if a]
                 if not atts: out.append({"role": "user", "content": content}); continue
                 docs, imgs = [a for a in atts if a["kind"] != "image"], [a for a in atts if a["kind"] == "image"]
@@ -498,7 +537,13 @@ class Runner:
         primary, fb_used = model, False
         small = is_small_model(model)
         query = next((m["content"] for m in reversed(self.db.msgs(cid)) if m["role"] == "user"), "")
-        if depth == 0: self.turn[cid] = {"fails": 0, "ok_code": None}
+        flags = {}
+        if depth == 0:
+            self.turn[cid] = {"fails": 0, "ok_code": None}
+            query, flags = PK.parse_inline_flags(query)          # 1.9.0: /short /detailed /check /plan
+            self.turn[cid].update(flags=flags, length=flags.get("length"))
+        story, adult_ctx = self.adult_context(cid, query)
+        content_ctx = bool(story) or adult_ctx or is_adult_topic(query)   # content context: a decline here is never retried or re-routed
         nudge = None          # quality guard: one retry with a stronger instruction, not saved in the chat
         first_try = None      # the reply that triggered the retry (kept if the retry is worse)
         msgs_all = self.db.msgs(cid)
@@ -513,10 +558,22 @@ class Runner:
         # small models: answer pure writing requests directly, without offering tools (they otherwise detour through run_code/run_shell)
         direct = (small and depth == 0 and self.cfg.get("direct_writing", True) and last_user is not None
                   and not (last_user["meta"] or {}).get("attachments") and is_writing_task(query))
-        # 1.5.4: one bounded prompt-improve step (original stays in the DB / chat)
+        # 1.9.0: hard limits are enforced in code BEFORE any model call (and again on the reply). A block is final: no retry, no other model.
         if depth == 0 and last_user is not None:
+            atts = [a for a in (U.get(x["id"]) for x in ((last_user["meta"] or {}).get("attachments") or [])) if a]
+            blk = AD.guard_input(query, atts, story=bool(story))
+            if blk:
+                self.db.audit(agent["name"], "adult_guard", {"stage": "input", "categories": blk["categories"]}, "blocked")
+                mid = self.db.add_msg(cid, "assistant", blk["reply"], {"agent": agent["name"], "adult_guard": {"categories": blk["categories"], "stage": "input"}})
+                await emit({"type": "step", "agent": agent["name"], "depth": 0})
+                await emit({"type": "text", "delta": blk["reply"], "depth": 0})
+                await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
+                return blk["reply"]
+        # 1.5.4: one bounded prompt-improve step (original stays in the DB / chat)
+        if depth == 0 and last_user is not None and not story and not adult_ctx:
             await self.maybe_improve_prompt(agent, cid, query, last_user, base, key, model, emit)
             query = (self.turn.get(cid) or {}).get("answer_query") or query
+            query = PK.parse_inline_flags(query)[0]
             # recompute writing/direct using the text we will actually answer
             direct = (small and depth == 0 and self.cfg.get("direct_writing", True) and last_user is not None
                       and not (last_user["meta"] or {}).get("attachments") and is_writing_task(query))
@@ -535,10 +592,27 @@ class Runner:
                 await emit({"type": "text", "delta": declined, "depth": 0})
                 await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
                 return declined
+        task = "creative" if (story or adult_ctx) else PK.classify_task(query)
+        pk_on = bool(self.cfg.get("pk_enabled", True))
+        if depth == 0:
+            plan = flags["plan"] if "plan" in flags else (PK.needs_plan(query, task, self.cfg.get("plan_mode", "auto")) and not think)
+            self.turn[cid].update(task=task, plan=bool(plan))
+        compaction = None
         for step in range(int(self.cfg.get("max_steps", 12))):
             native = self.cfg.get("native_tools", True) and self.native_ok.get((base, model), True)
             no_tools = direct
-            msgs = [{"role": "system", "content": self.system_prompt(agent, allowed, not native and not no_tools, query, think, clarify)}] + self.history(cid, not native, model)
+            prof = PK.family_profile(model, base)
+            hist = self.history(cid, not native, model)
+            if depth == 0:
+                hist, compaction = await self.compact(cid, hist, prof, base, key, model, emit, compaction)
+            msgs = [{"role": "system", "content": self.system_prompt(agent, allowed, not native and not no_tools, query, think, clarify, cid=cid if depth == 0 else None)}] + hist
+            if pk_on: msgs = PK.shape_messages(prof, msgs)
+            tune = PK.tune(prof, task, float(self.cfg.get("temperature", 0.7)), thinking=think, enabled=pk_on and self.cfg.get("pk_tune", True))
+            if depth and not (self.turn.get(cid) or {}).get("task"): tune = PK.tune(prof, "chat", float(self.cfg.get("temperature", 0.7)), enabled=False)
+            if not (pk_on and self.cfg.get("pk_tune", True)) and not prof.get("no_sampling"): tune = {"temperature": float(self.cfg.get("temperature", 0.7)), "top_p": None, "note": "your temperature"}
+            if (story or adult_ctx) and tune.get("temperature") is not None and not prof.get("no_sampling"):
+                sm = AD.model_tips(prof["family"])["sampler"]; tune = {**tune, "temperature": sm.get("temperature", tune["temperature"]), "top_p": sm.get("top_p", tune.get("top_p"))}
+            mt = int(self.cfg.get("max_tokens", 0) or 0)
             if step == 0 or not used_mem: used_mem = getattr(self, "last_memories", [])
             if nudge: msgs.append({"role": "user", "content": nudge})
             text, calls, usage = "", [], None
@@ -546,9 +620,10 @@ class Runner:
             t0 = time.time(); t_first = None
             if depth == 0: self.turn.setdefault(cid, {})["partial"] = ""
             try:
-                async for kind, val in stream_chat(base, key, model, msgs, float(self.cfg.get("temperature", 0.7)),
+                async for kind, val in stream_chat(base, key, model, msgs, tune["temperature"],
                                                    T.schemas(allowed, small) if native and not no_tools else None,
-                                                   timeout=float(self.cfg.get("stall_timeout", 180) or 180)):
+                                                   timeout=float(self.cfg.get("stall_timeout", 180) or 180),
+                                                   extra={"top_p": tune.get("top_p"), "max_tokens": mt or None}):
                     if kind == "text":
                         if t_first is None: t_first = time.time()
                         text += val; await emit({"type": "text", "delta": val, "depth": depth})
@@ -560,7 +635,8 @@ class Runner:
                     self.native_ok[(base, model)] = False
                     await emit({"type": "notice", "text": "Model has no native tool support — using JSON tool mode."})
                     continue
-                fb = None if fb_used or depth else await self.pick_fallback(agent, cid, model, f"server error {e.status}", emit)
+                policy_like = content_ctx and e.status in (400, 403, 451)   # may be a provider content policy: shown as-is, never re-routed
+                fb = None if fb_used or depth or policy_like else await self.pick_fallback(agent, cid, model, f"server error {e.status}", emit)
                 if fb:
                     model, fb_used, nudge, small = fb, True, None, is_small_model(fb); continue
                 raise
@@ -590,12 +666,16 @@ class Runner:
                 stats = {"tokens": int(n_tok), "secs": round(time.time() - t0, 1), "first_token": round((t_first or t0) - t0, 2),
                          "tps": round(n_tok / gen, 1), "estimated": not (usage or {}).get("completion_tokens")}
             tp = R.technical_problem(text) if not parsed and depth == 0 and not fb_used else None
+            if tp == "empty" and content_ctx and not parsed:   # an empty reply to adult writing is most likely a decline: no other model, no retry
+                text = ADULT_EMPTY_NOTE; tp = None
+                self.db.audit(agent["name"], "adult_empty", {"model": model}, "shown")
+                await emit({"type": "replace_text", "text": text, "depth": depth})
             if tp and (tp == "garbled" or nudge is not None or not self.cfg.get("quality_guard", True)):
                 fb = await self.pick_fallback(agent, cid, model, "empty answer" if tp == "empty" else "garbled output", emit)
                 if fb:
                     await emit({"type": "replace_text", "text": "", "depth": depth})
                     model, fb_used, nudge, first_try, small = fb, True, None, None, is_small_model(fb); continue
-            if not parsed and nudge is None and not fb_used and self.cfg.get("quality_guard", True) and not is_self_change(query) and not is_hard_limit(query):
+            if not parsed and nudge is None and not fb_used and self.cfg.get("quality_guard", True) and not is_self_change(query) and not is_hard_limit(query) and not story:
                 clean = strip_think(text)
                 refused = looks_like_refusal(clean)
                 prude = (not refused) and looks_like_prudish(clean, query)
@@ -620,7 +700,21 @@ class Runner:
                     continue
             if not parsed and first_try and len(strip_think(first_try)) > len(strip_think(text)) and (not strip_think(text) or looks_like_refusal(strip_think(text)) ):
                 text = first_try; await emit({"type": "replace_text", "text": text, "depth": depth})   # the retry was worse: keep the first answer
+            extra_meta = {}
+            if not parsed and depth == 0 and text and text != ADULT_EMPTY_NOTE:
+                og = AD.guard_output(text, story=bool(story))
+                if og:   # the reply crossed a hard limit: replace it (never rewritten around, never sent to another model)
+                    text = og["reply"]; extra_meta["adult_guard"] = {"categories": og["categories"], "stage": "output"}
+                    self.db.audit(agent["name"], "adult_guard", {"stage": "output", "categories": og["categories"]}, "blocked")
+                    await emit({"type": "replace_text", "text": text, "depth": depth})
+                else:
+                    text, vmeta = await self.maybe_verify(agent, query, text, task, flags, content_ctx, base, key, model, emit)
+                    if vmeta: extra_meta["verified"] = vmeta
             meta = {"tool_calls": parsed, "agent": agent["name"]} if parsed else {"agent": agent["name"]}
+            meta.update(extra_meta)
+            if not parsed and depth == 0:
+                meta["tuned"] = {"task": task, "family": prof["family"], "temperature": tune.get("temperature"), "top_p": tune.get("top_p"), "plan": bool((self.turn.get(cid) or {}).get("plan"))}
+                if compaction and compaction.get("compacted"): meta["context"] = {k: compaction[k] for k in ("summarised", "kept", "before", "after")}
             if stats: meta["stats"] = stats
             if fb_used: meta["fallback"] = {"from": primary, "model": model}
             if not parsed and depth == 0 and used_mem: meta["memories"] = used_mem
@@ -636,6 +730,7 @@ class Runner:
             if not parsed:
                 if depth == 0:
                     await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
+                    if meta.get("tuned"): await emit({"type": "tuned", "id": mid, **meta["tuned"], "context": meta.get("context"), "verified": meta.get("verified")})
                     if used_mem: await emit({"type": "memories_used", "id": mid, "items": used_mem})
                     bs = batch_suggestion(query)
                     if bs and not any(m["role"] == "tool" and m["meta"].get("name") == "start_batch" for m in self.db.msgs(cid)[-6:]):
@@ -651,6 +746,56 @@ class Runner:
                 self.db.add_msg(cid, "tool", res, {"tool_call_id": c["id"], "name": c["name"]})
         return final + "\n\n(Stopped: reached the step limit.)"
 
+
+    async def _collect(self, base, key, model, messages, timeout=25, temperature=0.2):
+        """One bounded, non-streaming-to-the-UI model call (helper passes: summary, verification). Raises on timeout/error."""
+        out = []
+        async def go():
+            async for kind, val in stream_chat(base, key, model, messages, temperature, None, timeout=timeout):
+                if kind == "text": out.append(val)
+        await asyncio.wait_for(go(), timeout)
+        return strip_think("".join(out))
+
+    async def compact(self, cid, hist, prof, base, key, model, emit, prev=None):
+        """1.9.0 long chats: keep the newest turns verbatim, replace older ones by a rolling summary (model summary with an extractive fallback)."""
+        if not self.cfg.get("summarize_history", True): return hist, prev
+        budget = PK.default_context_budget(prof, self.cfg.get("context_budget_chars", 0))
+        sp = PK.split_for_compaction(hist, budget)
+        if not sp: return hist, prev
+        old, new = sp
+        ck = (cid, len(old), hash(PK._flat(old[-1])))
+        text = self.summaries.get(ck)
+        if text is None:
+            text = PK.extractive_summary(old, max(500, int(budget * 0.18)))
+            if self.cfg.get("summarize_with_model", True):
+                tr = "\n".join(("User: " if m["role"] == "user" else "Assistant: ") + PK._flat(m)[:500] for m in old if m["role"] in ("user", "assistant") and PK._flat(m))[-7000:]
+                try:
+                    r = await self._collect(base, key, model, [{"role": "system", "content": PK.SUMMARY_SYSTEM.format(n=8)}, {"role": "user", "content": tr}], timeout=25)
+                    if len(r) > 40 and not looks_like_refusal(r): text = r[:max(700, int(budget * 0.2))]
+                except Exception: pass
+            self.summaries[ck] = text
+            if len(self.summaries) > 60: self.summaries.pop(next(iter(self.summaries)))
+            await emit({"type": "notice", "text": "Long chat: older messages were summarised to fit the model's context."})
+        return PK.apply_compaction(old, new, text, PK.history_chars(hist))
+
+    async def maybe_verify(self, agent, query, text, task, flags, content_ctx, base, key, model, emit):
+        """Optional self-check pass (off by default). Never for creative / adult content, refusals or hard-limit requests. One call, bounded."""
+        mode = self.cfg.get("verify_mode", "off")
+        want = flags.get("verify") is True or mode == "always" or (mode == "auto" and task in PK.VERIFY_TASKS)
+        clean = strip_think(text)
+        if not want or content_ctx or task == "creative" or len(clean) < 40 or looks_like_refusal(clean) or is_hard_limit(query) or is_self_change(query):
+            return text, None
+        await emit({"type": "notice", "text": "Checking the answer…"})
+        try: raw = await self._collect(base, key, model, PK.verify_messages(query, clean, task), timeout=40, temperature=0.0)
+        except Exception as e: return text, {"status": "skipped", "reason": str(e)[:80]}
+        v = PK.parse_verdict(raw)
+        if not v: return text, {"status": "unparsed"}
+        fixed = PK.accept_correction(clean, v)
+        self.db.audit(agent["name"], "verify", {"ok": v["ok"], "issues": v["issues"], "applied": bool(fixed)}, "ok")
+        if fixed:
+            await emit({"type": "replace_text", "text": fixed, "depth": 0})
+            return fixed, {"status": "corrected", "issues": v["issues"], "original": clean[:4000]}
+        return text, {"status": "ok" if v["ok"] else "flagged", "issues": v["issues"]}
 
     async def maybe_improve_prompt(self, agent, cid, query, last_user, base, key, model, emit):
         """At most one improve attempt. Never saves over the user's message. Never uses another model."""

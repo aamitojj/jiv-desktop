@@ -54,6 +54,7 @@ async function openConv(id) {
       if (!(m.meta.tool_calls || []).length && m.content) fbBar(b, id, m.id, (d.ratings || {})[m.id]);
       if (m.meta.stats) statsChip(b, m.meta.stats);
       if (m.meta.memories) memChip(b, m.meta.memories);
+      if (m.meta.tuned) tunedChip(b, { ...m.meta.tuned, verified: m.meta.verified, context: m.meta.context });
       for (const c of m.meta.tool_calls || []) toolEls[c.id] = toolCard(b.parentNode, { id: c.id, tool: c.name, args: c.arguments });
     } else if (m.role === "tool" && toolEls[m.meta.tool_call_id]) finishTool(toolEls[m.meta.tool_call_id], { result: m.content, status: /DENIED/.test(m.content) ? "denied" : /^Error/.test(m.content) ? "error" : "ok" });
   }
@@ -78,6 +79,17 @@ function statsChip(mdEl, st) {
   const d = document.createElement("div"); d.className = "stats small muted";
   d.textContent = `⚡ ${st.estimated ? "≈" : ""}${st.tokens} tokens · ${st.tps} tok/s · ${st.secs}s` + (st.first_token > 1.5 ? ` (first word after ${st.first_token}s)` : "");
   d.title = st.estimated ? "Token count estimated from length (this server doesn't report usage)" : "Reported by the model server";
+  body.append(d);
+}
+function tunedChip(mdEl, t) {
+  const body = mdEl.parentNode; body.querySelector(".tunedchip")?.remove(); if (!t || !t.task) return;
+  const d = document.createElement("details"); d.className = "tunedchip small";
+  const v = t.verified; const vs = v ? (v.status === "corrected" ? " · self-check fixed the answer" : v.status === "ok" ? " · self-check passed" : v.status === "flagged" ? " · self-check flagged issues" : "") : "";
+  const ctx = t.context ? ` · ${t.context.summarised} older messages summarised` : "";
+  d.innerHTML = `<summary>${icon("gear")} ${esc(t.task)} · ${t.temperature == null ? "server settings" : "temp " + t.temperature}${t.plan ? " · planned" : ""}${esc(vs)}${esc(ctx)}</summary>
+    <div class="muted">Model family: ${esc(t.family)}${t.top_p != null ? " · top_p " + t.top_p : ""}. Jiv tunes the prompt and sampling per task and model. Details: Prompts → Tuning.</div>
+    ${v && v.issues && v.issues.length ? `<ul>${v.issues.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+    ${v && v.status === "corrected" && v.original ? `<details><summary>Original answer before the fix</summary><pre class="pi-pre">${esc(v.original)}</pre></details>` : ""}`;
   body.append(d);
 }
 function memChip(mdEl, items) {
@@ -174,6 +186,7 @@ async function send(text, opts = {}) {
           const secs = (performance.now() - meter.t0) / 1000; if (secs > 0.3) $("#meter").textContent = `≈ ${Math.round(meter.chars / 4)} tokens · ${(meter.chars / 4 / secs).toFixed(1)} tok/s`; break; }
         case "stats": if (stack[depth]) statsChip(stack[depth], ev); break;
         case "memories_used": if (stack[0]) memChip(stack[0], ev.items); break;
+        case "tuned": if (stack[0]) tunedChip(stack[0], ev); break;
         case "hint": { const n = document.createElement("div"); n.className = "notice hint"; n.textContent = "💡 " + ev.text; $("#messages").append(n); break; }
         case "replace_text": setMd(stack[depth], ev.text); meter.t0 = 0; meter.chars = 0; break;
         case "tool_start": { const host = stack[ev.depth || 0]?.parentNode || $("#messages"); tools[ev.id] = toolCard(host, ev); scroll(); break; }
@@ -311,6 +324,12 @@ async function openSettings() {
     <div><textarea class="f" id="s_custom" rows="5" placeholder="Optional. Appended to every chat's system prompt. Leave blank to use the built-in rules.">${esc(c.custom_system_prompt || "")}</textarea>
     <div class="muted small">Overrides nothing by itself — it is added on top of the built-in prompt. Clear the box to remove it.</div></div></div>
   <p class="muted">Data folder: ${esc(S.state.data_dir)}</p>
+  <h3>Prompt quality</h3>
+  <div class="row"><label>Answer length</label><div class="hstack"><select id="s_len">${[["auto", "Auto"], ["short", "Short"], ["normal", "Normal"], ["detailed", "Detailed"]].map(([k, l]) => `<option value="${k}" ${(c.answer_length || "auto") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <button data-openprompts="tuning">${icon("gear")} More: per-model tuning, self-check, long chats</button></div></div>
+  <div class="row"><label>Prompts</label><div class="hstack"><button data-openprompts="library">${icon("wand")} Prompt library</button><button data-openprompts="improve">${icon("spark")} Improve a prompt</button><button data-openprompts="compare">${icon("flask")} Compare &amp; A/B</button></div></div>
+  <h3>Adult creative writing (18+)</h3>
+  <div id="s_adult"></div>
   <div class="hstack" style="justify-content:flex-end"><button data-close="1">Cancel</button><button class="primary" id="s_save">Save</button></div>`);
   const loadModels = async (keep) => {
     $("#s_msg").textContent = "Loading models…";
@@ -343,10 +362,11 @@ async function openSettings() {
     $("#s_msg").textContent = r.ok ? "✅ Connected — model replied: " + r.reply : "❌ " + r.error; };
   $("#s_autoall").onchange = () => $("#s_autowarn").classList.toggle("hidden", !$("#s_autoall").checked);
   $("#s_aa").querySelectorAll("[data-rmaa]").forEach(b => b.onclick = () => b.parentNode.remove());
+  if (typeof adultSettingsMount === "function") adultSettingsMount();
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,
-      think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value,
+      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value,
       custom_system_prompt: $("#s_custom").value, fallback_enabled: $("#s_fb").checked, fallback_models: $("#s_fbm").value, searx_url: ($("#s_searx") && $("#s_searx").value || "").trim(), always_allow: [...document.querySelectorAll("#s_aa .chip")].map(c => c.firstChild.textContent) } });
     closeModal(); await refresh(); if (!S.convId) emptyState();
   };

@@ -55,7 +55,7 @@ INSTALLED = [{"name": "qwen2.5:3b", "size_gb": 1.9}, {"name": "llama3.2:1b", "si
 async def fake_installed(url, timeout=4.0): return INSTALLED
 R.installed_models = fake_installed
 SCRIPT, CALLS, TOOLRUNS = {}, [], []
-def stream(base, key, model, msgs, temp, tools=None, timeout=300):
+def stream(base, key, model, msgs, temp, tools=None, timeout=300, extra=None):
     CALLS.append({"model": model, "sys": msgs[0]["content"], "last": msgs[-1]["content"]})
     step = SCRIPT[model].pop(0) if SCRIPT.get(model) else ("text", "ok")
     async def gen():

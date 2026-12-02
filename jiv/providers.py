@@ -43,17 +43,32 @@ async def autodetect():
 
 NO_USAGE = set()   # servers that rejected stream_options
 
-async def stream_chat(base_url, key, model, messages, temperature=0.7, tools=None, timeout=300):
-    """Yield events: ("text", str) / ("tool_calls", [..]) / ("usage", {..}) / ("done", None)."""
-    try:
-        async for ev in _stream_chat(base_url, key, model, messages, temperature, tools, base_url not in NO_USAGE, timeout): yield ev
-    except ProviderError as e:
-        if base_url in NO_USAGE or e.status not in (400, 422) or "stream_options" not in e.text: raise
-        NO_USAGE.add(base_url)
-        async for ev in _stream_chat(base_url, key, model, messages, temperature, tools, False, timeout): yield ev
+async def stream_chat(base_url, key, model, messages, temperature=0.7, tools=None, timeout=300, extra=None):
+    """Yield events: ("text", str) / ("tool_calls", [..]) / ("usage", {..}) / ("done", None).
+    1.9.0: `extra` = optional sampling fields (top_p, max_tokens, seed, response_format...). temperature=None leaves sampling to the server
+    (reasoning models). A server that rejects a field we added (400/422 naming it) gets the request again without that field."""
+    extra = {k: v for k, v in (extra or {}).items() if v is not None}
+    drop = set()
+    for _ in range(4):
+        use_extra = {k: v for k, v in extra.items() if k not in drop}
+        temp = None if "temperature" in drop else temperature
+        try:
+            async for ev in _stream_chat(base_url, key, model, messages, temp, tools, base_url not in NO_USAGE, timeout, use_extra): yield ev
+            return
+        except ProviderError as e:
+            if e.status not in (400, 422): raise
+            if base_url not in NO_USAGE and "stream_options" in e.text:
+                NO_USAGE.add(base_url); continue
+            low = e.text.lower()
+            bad = [k for k in list(use_extra) + (["temperature"] if temp is not None else []) if k.lower() in low]
+            if not bad: raise
+            drop.update(bad)
+    raise ProviderError(400, "request rejected after removing unsupported options")
 
-async def _stream_chat(base_url, key, model, messages, temperature, tools, want_usage, timeout=300):
-    body = {"model": model, "messages": messages, "temperature": temperature, "stream": True}
+async def _stream_chat(base_url, key, model, messages, temperature, tools, want_usage, timeout=300, extra=None):
+    body = {"model": model, "messages": messages, "stream": True}
+    if temperature is not None: body["temperature"] = temperature
+    for k, v in (extra or {}).items(): body[k] = v
     if want_usage: body["stream_options"] = {"include_usage": True}
     if tools: body["tools"] = tools; body["tool_choice"] = "auto"
     calls = {}

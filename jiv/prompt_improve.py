@@ -161,3 +161,66 @@ async def improve(query, *, base, key, model, timeout=25, use_model=True):
         return out
     out.update(status="used", improved=imp)
     return out
+
+# ---------------------------------------------------------------- 1.9.0 "Pro rewrite": a stronger improver that is always shown next to the original
+PRO_SYSTEM = ("You turn a rough request into a precise prompt for an AI assistant. Keep the user's intent, every detail, name and number. Add structure only where it helps: "
+              "the task, useful context, constraints, the output format and the length. Do not answer the request, do not add facts, do not add new topics, and do not make it more extreme. "
+              "If an important detail is missing, put it in 'questions' instead of guessing.\n"
+              "Reply with ONLY JSON: {\"improved\": \"the rewritten prompt\", \"changes\": [\"short note on each change\"], \"questions\": [\"optional question\"]}")
+
+def scaffold(query, task=None):
+    """No model: wrap the user's words in the structure that models follow best (task, requirements, format, length). Never changes their wording."""
+    from . import promptkit as PK
+    q = " ".join((query or "").split())
+    exp, _ = R.expand_shorthand(q)
+    task = task or PK.classify_task(exp)
+    t = PK.TASKS.get(task) or PK.TASKS["chat"]
+    parts = [f"Task: {exp}"]
+    if t["guide"]: parts.append("Requirements: " + t["guide"])
+    ln = PK.AUTO_LENGTH.get(task)
+    if ln: parts.append(ln.replace("Length: ", "Length: "))
+    parts.append("If anything above is unclear, say what you assumed in one line, then answer.")
+    return "\n".join(parts), task
+
+def pro_validate(original, improved):
+    """-> reason string if the rewrite is unacceptable, else None. Numbers and the length are checked; the original is never touched."""
+    from .agent import looks_like_refusal
+    o, n = (original or "").strip(), (improved or "").strip()
+    if not n: return "empty"
+    if len(n) > 4000 or len(n) > 8 * max(len(o), 40) + 400: return "too_long"
+    if looks_like_refusal(n): return "refusal"
+    for num in re.findall(r"\d+(?:[.,]\d+)?", o):
+        if num not in n: return "dropped_number"
+    return None
+
+async def pro_improve(query, *, base, key, model, timeout=30, task=None):
+    """-> {status: used|unchanged|blocked|failed|timeout|offline, original, improved, changes, questions, task, reason}.
+    The original is always returned beside the rewrite; the caller shows both and the user picks. A hard-limit request is never rewritten."""
+    from . import promptkit as PK, adult as AD
+    from .agent import looks_like_refusal
+    original = (query or "").strip()
+    out = {"status": "unchanged", "original": original, "improved": original, "changes": [], "questions": [], "task": task or PK.classify_task(original), "reason": None}
+    if not original: out["status"] = "failed"; out["reason"] = "empty"; return out
+    blk = AD.guard_input(original)
+    if blk: out.update(status="blocked", reason="hard_limit", changes=[blk["reply"]]); return out
+    sc, tk = scaffold(original, task); out["task"] = tk
+    if not model:
+        out.update(status="offline", improved=sc, changes=["Added structure (no model selected)."]); return out
+    msgs = [{"role": "system", "content": PRO_SYSTEM}, {"role": "user", "content": f"Task type: {tk}\nRough request:\n{original[:1500]}"}]
+    raw, err = await collect_chat(base, key, model, msgs, 0.2, timeout)
+    if err:
+        out.update(status="timeout" if err == "timeout" else "offline", reason=err, improved=sc, changes=["The model did not answer; added structure only."]); return out
+    if looks_like_refusal(raw):   # a decline from the model is shown as-is; the original stays the prompt
+        out.update(status="failed", reason="declined", changes=[raw.strip()[:400]]); return out
+    from . import promptkit as PK2
+    obj, _ = PK2.repair_json(raw, "object")
+    imp = str((obj or {}).get("improved") or "").strip()
+    bad = pro_validate(original, imp) if obj else "non_json"
+    if bad:
+        out.update(status="used", improved=sc, reason=bad, changes=["The model's rewrite was not usable (" + bad + "); added structure only."]); return out
+    ch = [str(c)[:160] for c in ((obj or {}).get("changes") or [])][:6] if isinstance((obj or {}).get("changes"), list) else []
+    qs = [str(c)[:160] for c in ((obj or {}).get("questions") or [])][:3] if isinstance((obj or {}).get("questions"), list) else []
+    # a rewrite that would trip the hard limits is dropped (the model must not smuggle anything in)
+    if AD.guard_input(imp): out.update(status="blocked", reason="hard_limit_rewrite", changes=["The rewrite was dropped."]); return out
+    out.update(status="used" if imp != original else "unchanged", improved=imp, changes=ch, questions=qs)
+    return out

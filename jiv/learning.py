@@ -164,11 +164,23 @@ class Learning:
                 gone += [m["text"] for m in rows if m["id"] == mid]; self.delete(mid)
         return gone
 
-    def recall(self, query, k=6, kinds=("fact", "pref"), budget=700):
+    def recall(self, query, k=6, kinds=("fact", "pref"), budget=700, context=""):
+        """1.9.0: BM25 on the question, plus a smaller BM25 on the recent conversation (`context`), a small recency bonus and a
+        small bonus for memories that were useful before. Preferences and the user's name are still always eligible."""
         rows = [m for m in self.memories() if m["kind"] in kinds]
-        hits = bm25(query, [(m["id"], m["text"]) for m in rows])
+        docs = [(m["id"], m["text"]) for m in rows]
+        score = {}
+        for sc, i in bm25(query, docs): score[i] = score.get(i, 0.0) + sc
+        if context:
+            for sc, i in bm25(context, docs): score[i] = score.get(i, 0.0) + 0.4 * sc
+        if score:
+            top = max(score.values()) or 1.0; now = time.time()
+            for m in rows:
+                if m["id"] in score:
+                    age_days = max(0.0, (now - (m.get("updated") or m.get("created") or now)) / 86400)
+                    score[m["id"]] += top * (0.12 * (0.5 ** (age_days / 30)) + min(0.1, 0.02 * (m.get("uses") or 0)))
         by = {m["id"]: m for m in rows}; out, used = [], 0
-        picked = [by[i] for _, i in hits[:k]]
+        picked = [by[i] for i, _ in sorted(score.items(), key=lambda x: -x[1])[:k]]
         # preferences + the user's name are always useful, even without keyword overlap
         for m in rows:
             if len(picked) >= k: break
@@ -227,12 +239,12 @@ class Learning:
         return {r["msg_id"]: r["rating"] for r in self.db.q("SELECT msg_id, rating FROM feedback WHERE conv_id=?", (conv_id,))}
 
     # ---- prompt block ----
-    def prompt_block(self, query, budget=1100):
-        """Relevant memories + lessons + skills, in at most `budget` characters."""
+    def prompt_block(self, query, budget=1100, context=""):
+        """Relevant memories + lessons + skills, in at most `budget` characters. `context` = the last few user messages (1.9.0)."""
         parts = []; self.last_used = []
-        mem = self.recall(query, k=6, budget=int(budget * 0.45))
+        mem = self.recall(query, k=6, budget=int(budget * 0.45), context=context)
         if mem: parts.append("## What you know about the user (from memory)\n" + "\n".join(f"- {m['text']}" for m in mem))
-        les = self.recall(query, k=3, kinds=("lesson",), budget=int(budget * 0.3))
+        les = self.recall(query, k=3, kinds=("lesson",), budget=int(budget * 0.3), context=context)
         if not les:  # most recent lessons still apply in general
             les = self.memories(kind="lesson")[:2]
         self.last_used = [{"id": m["id"], "text": m["text"][:220], "kind": m["kind"]} for m in list(mem) + list(les)]
