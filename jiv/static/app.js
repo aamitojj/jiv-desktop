@@ -2,7 +2,7 @@ const TOKEN = document.querySelector('meta[name="jiv-token"]').content;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const S = { state: null, agentId: null, convId: null, runId: null, busy: false };
-const COLORS = ["#7c5cff", "#22b8cf", "#f59e0b", "#ef4444", "#10b981", "#ec4899", "#6366f1", "#84cc16"];
+const COLORS = ["#e10600", "#b30000", "#7a0000", "#444a51", "#5b6168", "#a8120a", "#8a1f1f", "#c40a00"];   // 1.8.0 HUD palette (white text ≥ 4.5:1)
 const color = n => COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 async function api(path, opts = {}) {

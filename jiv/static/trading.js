@@ -1,12 +1,13 @@
 // Jiv 1.7.0 Trading – analysis and trade setups only. Jiv never places orders; you place them in Kite yourself.
 const TR = { tab: "today", st: null, poll: null, seen: 0, clockSkew: 0, clockTimer: null, badgePoll: null };
 const trFmt = n => n == null ? "–" : Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const trGL = v => v == null ? "–" : `<span class="${v > 0 ? "gain" : v < 0 ? "loss" : "flat"}">${v > 0 ? "+" : ""}${v}</span>`;   // ▲ gain (neon) / ▼ loss (red) – symbol added by CSS
 const trCls = st => ({ pending: "", triggered: "ok", target1: "ok", target2: "ok", stopped: "bad", invalidated: "bad", skipped: "bad", expired: "bad", closed_be: "" }[st] || "");
 
 async function openTrading(tab) {
   if (tab) TR.tab = tab;
   modal(`<div class="wiz-head"><h2>📈 Trading</h2><button class="icon" data-close="1">✕</button></div>
-    <div class="tr-disc" role="note">⚠ Not financial advice. Jiv only analyses and prepares setups – <b>you place every order yourself</b> in Kite. Free data can be delayed.</div>
+    <div class="tr-disc" role="note">⚠ Not financial advice. Jiv only analyses and prepares setups – <b>you place every order yourself</b> in Kite. Free data can be delayed.<div class="tr-legend"><span class="gain">gain / target hit</span> · <span class="loss">loss / stop hit</span> – always shown with a symbol, never by colour alone.</div></div>
     <div class="tr-top">
       <div id="trClock" class="tr-clock"></div>
       <div class="hstack">
@@ -70,7 +71,7 @@ function trSetup(x, label) {
   return `<div class="tr-setup ${trCls(x.status)}">
     <div class="hstack"><b>${esc(label)}</b> <b>${esc(x.name)}</b>
       <span class="tag ${x.direction === "long" ? "ok" : "bad"}">${x.direction === "long" ? "▲ LONG" : "▼ SHORT"}</span>
-      <span class="tag">${esc(x.status)}</span><span class="muted small">${esc(x.kind)} · ${esc(x.source)} · score ${x.score}</span></div>
+      <span class="tag ${x.status === "stopped" || x.status === "invalidated" || x.status === "skipped" ? "bad" : (["triggered", "target1", "target2"].includes(x.status) ? "ok" : "")}">${{ target1: "▲ ", target2: "▲ ", triggered: "▲ ", stopped: "▼ ", invalidated: "▼ ", skipped: "▼ " }[x.status] || ""}${esc(x.status)}</span><span class="muted small">${esc(x.kind)} · ${esc(x.source)} · score ${x.score}</span></div>
     <div class="tr-levels"><span>Entry <b>${trFmt(x.entry)}</b></span><span>SL <b>${trFmt(x.stop)}</b></span>
       <span>Targets <b>${x.targets.map(trFmt).join(" / ")}</b></span><span>R:R <b>${x.rr}</b>${x.rr_final !== x.rr ? " – " + x.rr_final : ""}</span>
       <span>${x.index ? `Lots <b>${sz.lots}</b> (×${sz.lot_size})` : `Qty <b>${sz.qty}</b>`}</span><span>Max loss <b>₹${trFmt(sz.max_loss)}</b></span>
@@ -106,7 +107,7 @@ function trPre(st) {
   const s = p.sentiment;
   return `<p class="muted small">Ran at ${esc(p.at)} IST in ${p.took_ms} ms. ${esc(p.data_note)}</p>
     <div class="tr-note"><b>Sentiment: ${esc(s.label)}</b> (${s.score}) – ${esc(s.reasons.join(" · ") || "no inputs")}</div>
-    <h3>Global cues</h3><div class="hstack">${p.global_cues.map(c => `<span class="chip">${esc(c.name)} <b class="${c.change_pct >= 0 ? "ok-note" : "err"}">${c.change_pct >= 0 ? "+" : ""}${c.change_pct}%</b></span>`).join("") || '<span class="muted">unavailable</span>'}</div>
+    <h3>Global cues</h3><div class="hstack">${p.global_cues.map(c => `<span class="chip">${esc(c.name)} ${trGL(c.change_pct).replace("</span>", "%</span>")}</span>`).join("") || '<span class="muted">unavailable</span>'}</div>
     <h3>Watchlist & key levels</h3><div class="tr-table"><table><tr><th>Symbol</th><th>Price</th><th>Gap</th><th>Trend</th><th>RSI</th><th>ATR</th><th>PDH</th><th>PDL</th><th>Pivot</th><th>R1</th><th>S1</th></tr>
     ${p.rows.map(r => r.error ? `<tr><td>${esc(r.name)}</td><td colspan="10" class="err">${esc(r.error)}</td></tr>` : `<tr><td><b>${esc(r.name)}</b></td><td>${trFmt(r.last)}<div class="muted small">${esc(r.price_source)}</div></td>
       <td>${r.gap_pct != null ? (r.gap_pct > 0 ? "+" : "") + r.gap_pct + "% " : ""}<span class="muted small">${esc(r.gap)}</span></td><td>${esc(r.trend)}</td><td>${r.rsi ?? "–"}</td><td>${trFmt(r.atr)}</td>
@@ -115,7 +116,7 @@ function trPre(st) {
 }
 
 function trResults(r) {
-  return `<table><tr><th>Slot</th><th>Setup</th><th>Outcome</th><th>R</th><th>₹</th></tr>${r.map(x => `<tr><td>${x.slot}</td><td>${esc(x.name)} ${esc(x.direction)}</td><td>${esc(x.status)} <span class="muted small">${esc(x.reason || "")}</span></td><td>${x.r ?? "–"}</td><td>${x.rupees != null ? trFmt(x.rupees) : "–"}</td></tr>`).join("")}</table>`;
+  return `<table><tr><th>Slot</th><th>Setup</th><th>Outcome</th><th>R</th><th>₹</th></tr>${r.map(x => `<tr><td>${x.slot}</td><td>${esc(x.name)} ${esc(x.direction)}</td><td>${esc(x.status)} <span class="muted small">${esc(x.reason || "")}</span></td><td>${trGL(x.r)}</td><td>${x.rupees != null ? trGL(x.rupees) : "–"}</td></tr>`).join("")}</table>`;
 }
 
 function trAiBox(a) {
@@ -128,10 +129,10 @@ function trReports(st) {
   const c = st.closing, p = st.post_close;
   let h = `<div class="hstack"><button class="ghost" data-trrun="closing">Run closing analysis</button><button class="ghost" data-trrun="post_close">Run post-close summary</button></div>`;
   if (c) h += `<h3>Closing analysis (${esc(c.at)} IST)</h3>${trAiBox(c.ai)}<div class="tr-table"><table><tr><th>Symbol</th><th>Last</th><th>Chg</th><th>vs VWAP</th><th>Range position</th><th>Read</th></tr>
-      ${c.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${trFmt(r.last)}</td><td>${r.change_pct ?? "–"}%</td><td>${esc(r.vs_vwap || "–")}</td><td>${r.range_pos}%</td><td>${esc(r.note)}</td></tr>`).join("")}</table></div>
-      <h4>Setups so far: ${c.total_r >= 0 ? "+" : ""}${c.total_r}R</h4>${trResults(c.results)}`;
+      ${c.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${trFmt(r.last)}</td><td>${r.change_pct == null ? "–" : trGL(r.change_pct).replace("</span>", "%</span>")}</td><td>${esc(r.vs_vwap || "–")}</td><td>${r.range_pos}%</td><td>${esc(r.note)}</td></tr>`).join("")}</table></div>
+      <h4>Setups so far: ${trGL(c.total_r).replace("</span>", "R</span>")}</h4>${trResults(c.results)}`;
   if (p) h += `<h3>Post-close summary (${esc(p.at)} IST)</h3>${trAiBox(p.ai)}
-      <div class="tr-note"><b>Day: ${p.total_r >= 0 ? "+" : ""}${p.total_r}R ≈ ₹${trFmt(p.total_rupees)}</b> <span class="muted small">${esc(p.basis)}</span></div>${trResults(p.results)}
+      <div class="tr-note"><b>Day: ${trGL(p.total_r).replace("</span>", "R</span>")} ≈ ${trGL(p.total_rupees).replace("</span>", " ₹</span>")}</b> <span class="muted small">${esc(p.basis)}</span></div>${trResults(p.results)}
       <h3>Prep list for ${esc(p.next_day)}</h3><ul>${p.checklist.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
       <div class="tr-table"><table><tr><th>Symbol</th><th>Bias</th><th>PDH</th><th>PDL</th><th>Pivot</th><th>R1</th><th>S1</th><th>ATR</th><th>Watch</th></tr>
       ${p.prep.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.bias)}</td><td>${trFmt(r.pdh)}</td><td>${trFmt(r.pdl)}</td><td>${trFmt(r.pivot)}</td><td>${trFmt(r.r1)}</td><td>${trFmt(r.s1)}</td><td>${trFmt(r.atr)}</td><td class="small">${esc(r.watch)}</td></tr>`).join("")}</table></div>

@@ -50,7 +50,8 @@ async def guard(request: Request, call_next):
 
 @app.get("/", response_class=HTMLResponse)
 async def index():
-    return (STATIC / "index.html").read_text("utf-8").replace("__JIV_TOKEN__", SESSION_TOKEN)
+    from . import __version__ as _v
+    return (STATIC / "index.html").read_text("utf-8").replace("__JIV_TOKEN__", SESSION_TOKEN).replace("__JIV_VERSION__", _v)
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

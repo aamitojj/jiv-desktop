@@ -1,0 +1,126 @@
+// Jiv 1.8.0 icon set – one angular line-icon family (24x24, mitred joins, square caps), drawn for Jiv.
+// Local and inline: an SVG sprite is injected once; icon(name) / <svg class="ic"><use href="#i-name"/></svg> reference it.
+// Old emoji/glyph icons that other scripts still print are swapped for these automatically (see GLYPHS below).
+const JIV_ICONS = {
+  x: '<path d="M5 5l14 14M19 5L5 19"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  checkbox: '<path d="M4 4h16v16H4z"/><path d="M8 12.5l3 3 5-6"/>',
+  ban: '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><path d="M6 6l12 12"/>',
+  warn: '<path d="M12 3l10 17H2z"/><path d="M12 9.5v5M12 17v2"/>',
+  bolt: '<path d="M13 2L5 13h6l-1 9 8-12h-6z"/>',
+  edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
+  search: '<path d="M9 4h5l4 4v5l-4 4H9l-4-4V8z"/><path d="M16 16l5 5"/>',
+  lock: '<path d="M5 11h14v10H5z"/><path d="M8 11V7l3-4h2l3 4v4M12 15v3"/>',
+  unlock: '<path d="M5 11h14v10H5z"/><path d="M8 11V7l3-4h2l3 4M12 15v3"/>',
+  shield: '<path d="M12 2l8 3v7l-8 10-8-10V5z"/><path d="M9 12l2 2 4-4"/>',
+  bell: '<path d="M6 17v-7l3-5h6l3 5v7l2 2H4z"/><path d="M10 21h4"/>',
+  tool: '<path d="M14 3l7 7-3 1-8 8-5-5 8-8z"/><path d="M6 20l-3 1 1-3"/>',
+  wand: '<path d="M4 20L16 8"/><path d="M17 3v5M14.5 5.5h5M20 12v4M18 14h4"/>',
+  chip: '<path d="M7 7h10v10H7z"/><path d="M10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  box: '<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>',
+  clip: '<path d="M19 10l-8.5 8.5L6 14l8.5-8.5L17 8l-8 8"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  image: '<path d="M3 5h18v14H3z"/><path d="M3 16l5-5 4 4 3-3 6 5M15 8h2v2h-2z"/>',
+  folder: '<path d="M3 6h7l2 3h9v11H3z"/>',
+  folderopen: '<path d="M3 20V6h7l2 3h8v3"/><path d="M3 20l3-8h16l-3 8z"/>',
+  cube: '<path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3z"/><path d="M17 13l4 4-4 4-4-4z"/>',
+  clock: '<path d="M9 3h6l6 6v6l-6 6H9l-6-6V9z"/><path d="M12 7v5l3 3"/>',
+  hourglass: '<path d="M6 3h12v4l-4 5 4 5v4H6v-4l4-5-4-5z"/>',
+  pause: '<path d="M7 5h3v14H7zM14 5h3v14h-3z"/>',
+  play: '<path d="M7 4l13 8-13 8z"/>',
+  stop: '<path d="M6 6h12v12H6z"/>',
+  star: '<path d="M12 2l3 7 7 .5-5.5 4.5 2 7.5-6.5-4.5L5.5 21.5l2-7.5L2 9.5 9 9z"/>',
+  spark: '<path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',
+  save: '<path d="M4 4h13l3 3v13H4z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/>',
+  clipboard: '<path d="M6 5h12v16H6z"/><path d="M9 3h6v4H9zM9 12h6M9 16h6"/>',
+  refresh: '<path d="M20 4v6h-6M4 20v-6h6"/><path d="M5.5 9L9 5h6l4 4M18.5 15L15 19H9l-4-4"/>',
+  flask: '<path d="M9 3h6M10 3v6l-6 11h16L14 9V3M7 15h10"/>',
+  bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3l5 3 1 5-3 4v3H9v-3l-3-4 1-5z"/>',
+  chat: '<path d="M3 4h18v13H10l-5 4v-4H3z"/><path d="M8 9h8M8 12h5"/>',
+  undo: '<path d="M9 6L4 11l5 5"/><path d="M4 11h10l6 4v3"/>',
+  up: '<path d="M12 20V5M5 12l7-7 7 7"/>',
+  down: '<path d="M12 4v15M5 12l7 7 7-7"/>',
+  right: '<path d="M4 12h16M13 5l7 7-7 7"/>',
+  left: '<path d="M20 12H4M11 5l-7 7 7 7"/>',
+  ext: '<path d="M14 4h6v6M20 4L10 14M18 14v6H4V6h6"/>',
+  bot: '<path d="M5 8h14v11H5z"/><path d="M12 3v5M8 12h2v2H8zM14 12h2v2h-2zM9 17h6M2 12v3M22 12v3"/>',
+  user: '<path d="M9 4h6v6H9z"/><path d="M4 21v-5l4-3h8l4 3v5z"/>',
+  thumbup: '<path d="M3 11h4v10H3zM7 21V11l4-8 3 1v6h7l-2 11z"/>',
+  thumbdown: '<g transform="rotate(180 12 12)"><path d="M3 11h4v10H3zM7 21V11l4-8 3 1v6h7l-2 11z"/></g>',
+  broom: '<path d="M16 3l5 5-9 9-5-5z"/><path d="M7 12l-4 9 9-4"/>',
+  gear: '<path d="M12 2l8 5v10l-8 5-8-5V7z"/><path d="M12 8.5l3.5 3.5-3.5 3.5L8.5 12z"/>',
+  terminal: '<path d="M3 4h18v16H3z"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7M16 7h4v4"/>',
+  laptop: '<path d="M4 5h16v11H4zM2 19h20"/>',
+  windows: '<path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/>',
+  gpu: '<path d="M2 7h18v10H2z"/><path d="M20 9h2v6h-2zM6 10h5v4H6zM14 10h3v4h-3z"/>',
+  ruler: '<path d="M3 15L15 3l6 6L9 21z"/><path d="M7 11l3 3M10 8l2 2M13 5l2 2"/>',
+  code: '<path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16"/>',
+  plus: '<path d="M12 4v16M4 12h16"/>',
+  contrast: '<path d="M9 3h6l6 6v6l-6 6H9l-6-6V9z"/><path fill="currentColor" stroke="none" d="M12 3h3l6 6v6l-6 6h-3z"/>',
+  target: '<path d="M9 9h6v6H9z"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
+  jmark: '<path d="M8 4h12v4h-5v8l-3 4H7l-3-4v-4h4v2l1 1h2l1-1V8H8z"/>',
+};
+const JIV_ICON_ALIASES = { x: ["✕", "✗", "❌", "✖"], check: ["✓", "✔"], checkbox: ["✅", "☑"], ban: ["⛔", "🚫"], warn: ["⚠"], bolt: ["⚡"],
+  edit: ["✎", "✏", "📝"], trash: ["🗑"], search: ["🔍", "🔎"], lock: ["🔐", "🔒"], unlock: ["🔓"], shield: ["🔏"], bell: ["🔔"],
+  tool: ["🔧", "🛠"], wand: ["🧙"], chip: ["🧠"], box: ["📦", "🍺"], clip: ["📎"], file: ["📄", "📕", "📗", "📘", "📙", "📃"], image: ["🖼"],
+  folder: ["📁"], folderopen: ["📂"], cube: ["🧱"], clock: ["⏱", "⏰"], hourglass: ["⏳"], pause: ["⏸"], play: ["▶"], stop: ["■"],
+  star: ["★"], spark: ["✦", "✨", "🎉"], save: ["💾"], clipboard: ["📋"], refresh: ["↻", "🔄", "🔁"], flask: ["🧪"], bulb: ["💡"],
+  chat: ["💭"], undo: ["↪", "↩"], up: ["⬆"], down: ["⬇", "⤓"], right: ["→"], left: ["←"], ext: ["↗"], bot: ["🤖"], user: ["🧑"],
+  thumbup: ["👍"], thumbdown: ["👎"], broom: ["🧹"], gear: ["⚙"], terminal: ["📜", "🐧"], chart: ["📈"], laptop: ["💻", "🍎"],
+  windows: ["🪟"], gpu: ["🎮"], ruler: ["📐"], code: ["{ }"], plus: ["＋"], contrast: ["◐"] };
+const GLYPHS = {};
+for (const [n, gs] of Object.entries(JIV_ICON_ALIASES)) for (const g of gs) GLYPHS[g] = n;
+
+(function () {
+  const sprite = `<svg xmlns="http://www.w3.org/2000/svg" id="jivSprite" width="0" height="0" style="position:absolute" aria-hidden="true">` +
+    Object.entries(JIV_ICONS).map(([n, p]) => `<symbol id="i-${n}" viewBox="0 0 24 24">${p}</symbol>`).join("") + `</svg>`;
+  document.body.insertAdjacentHTML("afterbegin", sprite);
+})();
+
+function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`; }
+
+// swap leftover glyph icons in rendered UI text (not in chat messages, memories or anything the user typed)
+(function () {
+  const keys = Object.keys(GLYPHS).filter(k => k !== "{ }").sort((a, b) => b.length - a.length);
+  const RE = new RegExp("(" + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")[\\uFE0F\\u200D]?", "g");
+  const STRIP = new RegExp("[\\u{1F300}-\\u{1FAFF}\\u2600-\\u27BF\\u2B00-\\u2BFF\\uFE0F]\\s?", "gu");
+  const SKIP = "script,style,textarea,input,select,code,pre,svg,.md,.msg.user .body,.lbl,.mem-table td.mt,[data-noicons]";
+  function walk(root) {
+    if (!root || root.nodeType === 8) return;
+    if (root.nodeType === 3) return fix(root);
+    if (root.nodeType !== 1 || root.closest?.(SKIP)) return;
+    if (root.tagName === "OPTION") { root.textContent = root.textContent.replace(STRIP, ""); return; }
+    for (const a of ["title", "placeholder", "aria-label"]) if (root.hasAttribute?.(a)) { const v = root.getAttribute(a); const s = v.replace(RE, "").replace(STRIP, ""); if (s !== v) root.setAttribute(a, s.trim()); }
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && !n.parentElement.closest(SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(fix);
+    root.querySelectorAll?.("option").forEach(o => { const t = o.textContent.replace(STRIP, ""); if (t !== o.textContent) o.textContent = t; });
+    root.querySelectorAll?.("[title],[placeholder],[aria-label]").forEach(e => { if (!e.closest(SKIP)) for (const a of ["title", "placeholder", "aria-label"]) { const v = e.getAttribute(a); if (v) { const s = v.replace(RE, "").replace(STRIP, ""); if (s !== v) e.setAttribute(a, s.trim()); } } });
+  }
+  function fix(t) {
+    const s = t.nodeValue; RE.lastIndex = 0;
+    if (!s || !RE.test(s)) return;
+    RE.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m;
+    while ((m = RE.exec(s))) {
+      if (m.index > last) frag.append(s.slice(last, m.index));
+      const sp = document.createElement("span"); sp.innerHTML = icon(GLYPHS[m[1]]); frag.append(sp.firstChild);
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) frag.append(s.slice(last));
+    t.replaceWith(frag);
+  }
+  let queued = false;
+  const pending = new Set();
+  const mo = new MutationObserver(muts => {
+    for (const m of muts) { m.addedNodes.forEach(n => pending.add(n)); if (m.type === "characterData") pending.add(m.target); }
+    if (queued) return; queued = true;
+    requestAnimationFrame(() => { queued = false; const todo = [...pending]; pending.clear(); mo.disconnect(); todo.forEach(n => { if (n.isConnected) walk(n); }); observe(); });
+  });
+  function observe() { mo.observe(document.body, { childList: true, subtree: true, characterData: true }); }
+  window.jivIcons = { walk, scan: () => walk(document.body) };
+  document.addEventListener("DOMContentLoaded", () => { walk(document.body); observe(); });
+  if (document.readyState !== "loading") { walk(document.body); observe(); }
+})();

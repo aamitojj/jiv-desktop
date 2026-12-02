@@ -1,13 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
- <defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="0.55" stop-color="#6366f1"/><stop offset="1" stop-color="#06b6d4"/></linearGradient>
-  <radialGradient id="glow" cx="0.3" cy="0.2" r="0.8"><stop offset="0" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-  <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#1e1b4b" flood-opacity="0.45"/></filter>
- </defs>
- <rect x="8" y="8" width="240" height="240" rx="60" fill="url(#bg)"/>
- <rect x="8" y="8" width="240" height="240" rx="60" fill="url(#glow)"/>
- <g filter="url(#sh)">
-  <path d="M150 64v86a44 44 0 0 1-88 0" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round"/>
-  <path d="M190 52 l9 21 21 9 -21 9 -9 21 -9 -21 -21 -9 21 -9z" fill="#fde68a"/>
- </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<title>Jiv</title>
+<defs><linearGradient id="plate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2f33"/><stop offset=".5" stop-color="#121416"/><stop offset="1" stop-color="#1c0708"/></linearGradient>
+<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<polygon points="44,6 212,6 250,44 250,212 212,250 44,250 6,212 6,44" fill="url(#plate)" stroke="#ff1a1a" stroke-width="5" stroke-linejoin="miter"/>
+<polygon points="50,20 206,20 236,50 236,206 206,236 50,236 20,206 20,50" fill="#0c0506" stroke="#7a0000" stroke-width="2"/>
+<polyline points="30,52 30,30 52,30" fill="none" stroke="#8d9399" stroke-width="3" stroke-linejoin="miter"/>
+<polyline points="226,52 226,30 204,30" fill="none" stroke="#8d9399" stroke-width="3" stroke-linejoin="miter"/>
+<polyline points="30,204 30,226 52,226" fill="none" stroke="#8d9399" stroke-width="3" stroke-linejoin="miter"/>
+<polyline points="226,204 226,226 204,226" fill="none" stroke="#8d9399" stroke-width="3" stroke-linejoin="miter"/>
+<g id="j" filter="url(#glow)">
+<polygon points="96,52 204,52 204,80 96,80" fill="#ff1a1a"/>
+<polygon points="96,52 204,52 192,62 108,62" fill="#ff6a5c"/>
+<polygon points="154,80 190,80 190,176 154,166" fill="#e10600"/>
+<polygon points="172,80 190,80 190,176 172,171" fill="#a80000"/>
+<polygon points="154,166 190,176 164,208 128,208" fill="#c40a00"/>
+<polygon points="70,208 128,208 110,180 96,166" fill="#7a0000"/>
+<polygon points="128,208 164,208 154,166 138,180 110,180" fill="#e10600"/>
+<polygon points="66,142 96,142 96,166 70,208 66,178" fill="#ff3b2f"/>
+</g>
+<rect x="118" y="64" width="14" height="4" fill="#fff" opacity=".9"/>
 </svg>

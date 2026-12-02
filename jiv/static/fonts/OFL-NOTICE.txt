@@ -1,0 +1,10 @@
+Fonts bundled with Jiv Desktop (subset to Latin, converted to WOFF2). All are licensed under the
+SIL Open Font License, Version 1.1 (https://openfontlicense.org). They are served locally; no CDN is used.
+
+Orbitron          Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
+Chakra Petch      Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch)
+JetBrains Mono    Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+The OFL permits using, studying, copying, merging, embedding, modifying and redistributing the fonts, as
+long as they are not sold by themselves and the copyright notices and this licence stay with them.
+Full licence text: https://openfontlicense.org/open-font-license-official-text/
