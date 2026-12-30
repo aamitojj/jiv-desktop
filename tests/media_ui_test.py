@@ -61,6 +61,27 @@ try:
         assert pg.locator("button.md-tab[data-mode='upscale']").is_disabled()
         pg.screenshot(path=str(OUT / "04-adult-studio-no-img-input.png"))
 
+        # 5. Adult mode fails closed without the local classifier; the install button starts the safety install.
+        pg.wait_for_selector(".md-safety-notice .md-install-safety", timeout=10000)
+        pg.fill("#mdPrompt", "fictional adult fantasy sorceress in candlelit castle, oil painting")
+        pg.click("#mdGo")
+        pg.wait_for_selector("#mdMsg .md-install-safety", timeout=10000)
+        assert "Install safety check" in pg.locator("#mdMsg").inner_text()
+        pg.screenshot(path=str(OUT / "05-safety-check-required-1.12.1.png"))
+        clicked = []
+        def fake_install(route):
+            clicked.append(route.request.url)
+            route.fulfill(status=200, content_type="application/json",
+                          body='{"ok": false, "error": "Mocked install stopped"}')
+        pg.route("**/api/setup/center/safety", fake_install)
+        pg.locator("#mdMsg .md-install-safety").click()
+        pg.wait_for_function("() => document.querySelector('#mdMsg .md-safety-status').textContent.includes('Mocked install stopped')")
+        assert len(clicked) == 1
+        pg.unroute("**/api/setup/center/safety")
+        pg.click("#mdToSetup")
+        pg.wait_for_selector("#scSafety", timeout=10000)
+        assert pg.locator(".sc-chk[data-id='safety_classifier']").is_checked()
+
         br.close()
     errors = [e for e in errors if "400 (Bad Request)" not in e]
     assert not errors, f"Browser errors: {errors}"

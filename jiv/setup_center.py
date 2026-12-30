@@ -189,6 +189,11 @@ COMPONENTS = [
      "adult_only": True, "optional": True,
      "note": "NSFW-capable SDXL community checkpoint for fictional adult art (6–8 GB+ VRAM). Only in 18+ Adult Studio."},
 
+    # ---- Local output safety classifier (required for Adult Studio and normal image input) ----
+    {"id": "safety_classifier", "kind": "safety_classifier", "name": "Local safety check (NSFW + age estimation)",
+     "size_gb": 0.9, "extract_gb": 1.2, "license": "Apache-2.0; MIT (YuNet face detector)", "tiers": [], "optional": True,
+     "note": "Runs offline in ComfyUI's Python environment using Falconsai NSFW detection, FairFace ViT age estimation and OpenCV YuNet. Required for Adult Studio and for normal-mode image input."},
+
     # ---- Video models (short clips, with clear low-VRAM warnings) ----
     {"id": "vid_wan13b", "kind": "video_model", "family": "wan21", "subdir": "diffusion_models",
      "filename": "Wan2_1-T2V-1_3B_fp8_e4m3fn.safetensors", "name": "Wan 2.1 T2V 1.3B FP8 (short video)",
@@ -215,6 +220,9 @@ def comfy_root(install_dir):
 def component_path(item, install_dir):
     d = Path(install_dir)
     k = item["kind"]
+    if k == "safety_classifier":
+        from .safety_classifier import classifier_dir
+        return classifier_dir(d)
     if k == "comfy_node":
         return comfy_root(d) / item["dest_rel"]
     if k == "comfyui":
@@ -226,6 +234,9 @@ def component_path(item, install_dir):
 
 def is_installed(item, install_dir, ollama_models=()):
     k = item["kind"]
+    if k == "safety_classifier":
+        from . import safety_classifier as SF
+        return SF.status(install_dir)["ready"]
     if k == "ollama":
         return bool(shutil.which("ollama"))
     if k == "ollama_model":
@@ -279,8 +290,11 @@ def build_plan(hw=None, gpus=None, install_dir=None, include_adult=False, ollama
         elif c["id"] == "torch_directml":
             rec = bool(comfy_gpu_plan.get("needs_directml"))
             fits = True
+        elif c["id"] == "safety_classifier":
+            rec = bool(include_adult)
+            fits = True
         inst = is_installed(c, idir, ollama_models)
-        it = {**c, "fits_tier": fits, "recommended": rec, "installed": inst}
+        it = {**c, "required": bool(c["id"] == "safety_classifier" and include_adult), "fits_tier": fits, "recommended": rec, "installed": inst}
         items.append(it)
         if rec and not inst:
             rec_dl += float(c["size_gb"])
@@ -428,6 +442,9 @@ def uninstall_component(comp_id, install_dir):
     if not p.exists():
         return {"ok": True, "removed": False, "detail": "Already removed."}
     try:
+        if item["kind"] in ("safety_classifier", "comfyui"):
+            from . import safety_classifier as SF
+            SF.reset(install_dir)
         if p.is_dir():
             shutil.rmtree(p)
         else:
@@ -448,6 +465,112 @@ def comfy_asset_for_tier(tier):
     return "ComfyUI_windows_portable_nvidia.7z"
 
 
+def with_safety_dependencies(comp_ids, install_dir, adult_enabled=False):
+    """Automatically add the safety classifier to Adult Studio installs and order prerequisites first."""
+    from . import safety_classifier as SF
+    ids = list(dict.fromkeys(comp_ids or []))
+    by_id = {c["id"]: c for c in COMPONENTS}
+    media = any(by_id.get(i, {}).get("kind") in ("comfyui", "image_model", "video_model", "upscale_model", "safety_classifier")
+                for i in ids)
+    adult_pick = any(by_id.get(i, {}).get("adult_only") for i in ids)
+    if (adult_pick or (adult_enabled and (media or SF.comfy_python(install_dir)))) and SF.COMPONENT not in ids:
+        # Existing adult users upgrading: any media install, or any setup install once ComfyUI exists,
+        # brings in the required classifier.
+        if not SF.status(install_dir)["ready"]:
+            ids.append(SF.COMPONENT)
+    if SF.COMPONENT in ids and not SF.comfy_python(install_dir) and "comfyui" not in ids:
+        ids.insert(0, "comfyui")
+    if SF.COMPONENT in ids:
+        rest = [i for i in ids if i not in ("comfyui", SF.COMPONENT)]
+        ids = (["comfyui"] if "comfyui" in ids else []) + [SF.COMPONENT] + rest
+    return ids
+
+
+_DEP_PROBE = r"""
+import importlib.util, importlib.metadata as m, json
+need = {"torch":"torch", "transformers":"transformers>=4.40", "safetensors":"safetensors",
+        "PIL":"pillow", "numpy":"numpy"}
+missing = [pkg for mod, pkg in need.items() if importlib.util.find_spec(mod) is None]
+if importlib.util.find_spec("cv2") is None:
+    missing.append("opencv-python-headless>=4.8,<5")
+constraints = []
+for name in ("torch", "torchvision", "torchaudio"):
+    try:
+        constraints.append(name + "==" + m.version(name))
+    except m.PackageNotFoundError:
+        pass
+print(json.dumps({"missing": missing, "constraints": constraints}))
+"""
+
+
+async def install_safety_classifier(install_dir, job, ev=None):
+    """Install/repair the local safety classifier in ComfyUI's own Python environment."""
+    import tempfile
+    from . import safety_classifier as SF
+    py = SF.comfy_python(install_dir)
+    if not py:
+        raise RuntimeError("Install ComfyUI first; the safety check runs in its Python environment.")
+    d = SF.classifier_dir(install_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(SF.reset, install_dir)
+    (d / "installed.json").unlink(missing_ok=True)
+
+    async def run_cmd(args, timeout=1800):
+        kw = {"creationflags": NOWIN} if IS_WIN else {}
+        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE, **kw)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            raise
+        if proc.returncode != 0:
+            detail = (err or out).decode("utf-8", "replace")[-800:]
+            raise RuntimeError(f"Safety check setup command failed (exit {proc.returncode}): {detail}")
+        return out.decode("utf-8", "replace")
+
+    probe = json.loads((await run_cmd([py, "-c", _DEP_PROBE], timeout=120)).strip().splitlines()[-1])
+    missing = list(probe["missing"])
+    if missing:
+        check_disk_space(d, 700 * 1024 ** 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            constraints = Path(tmp) / "constraints.txt"
+            constraints.write_text("\n".join(probe["constraints"]) + "\n", "utf-8")
+            if "torch" in missing:
+                missing.remove("torch")
+                await run_cmd([py, "-m", "pip", "install", "--no-input", "torch", "torchvision",
+                               "--index-url", "https://download.pytorch.org/whl/cpu"])
+            if missing:
+                cmd = [py, "-m", "pip", "install", "--no-input", "--disable-pip-version-check"]
+                if probe["constraints"]:
+                    cmd += ["-c", str(constraints)]
+                await run_cmd(cmd + missing)
+
+    for group, files in SF.MANIFEST.items():
+        for f in files:
+            if ev is not None and ev.is_set():
+                raise asyncio.CancelledError("Download cancelled by user.")
+            dest = d / group / f["file"]
+            if dest.is_file() and await asyncio.to_thread(sha256_file, dest) == f["sha256"]:
+                continue
+            dest.unlink(missing_ok=True)
+            await download_file(f["url"], dest, expected_sha256=f["sha256"], expected_bytes=f["size"],
+                                progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+
+    (d / "manifest.json").write_text(json.dumps(SF.MANIFEST, indent=2), "utf-8")
+    marker = d / "installed.json"
+    marker.write_text(json.dumps({"version": 1, "installed_at": time.time()}), "utf-8")
+    try:
+        await asyncio.to_thread(SF.request, install_dir, {"action": "ping"})
+    except BaseException:
+        marker.unlink(missing_ok=True)
+        await asyncio.to_thread(SF.reset, install_dir)
+        raise
+    return d
+
+
 class SetupJobs:
     """Tracks user-initiated Setup Center install jobs with live progress and cancel."""
     def __init__(self):
@@ -466,7 +589,8 @@ class SetupJobs:
         if ev: ev.set(); return True
         return False
 
-    def start_install(self, comp_ids, install_dir, tier, civitai_token="", audit_fn=None):
+    def start_install(self, comp_ids, install_dir, tier, civitai_token="", audit_fn=None, adult_enabled=False):
+        comp_ids = with_safety_dependencies(comp_ids, install_dir, adult_enabled=adult_enabled)
         total_gb = sum(c["size_gb"] for c in COMPONENTS if c["id"] in comp_ids)
         if total_gb > 0:
             check_disk_space(install_dir, int(total_gb * (1024 ** 3)))
@@ -487,6 +611,8 @@ class SetupJobs:
                     job["current"] = item["name"]
                     job["progress"] = {"pct": 0, "done_bytes": 0, "total_bytes": int(item["size_gb"] * 1024 ** 3)}
                     try:
+                        if item.get("adult_only") and "safety_classifier" in comp_ids and "safety_classifier" not in job["done"]:
+                            raise RuntimeError("Adult Studio checkpoint was not installed because the required safety check failed to install.")
                         if item["kind"] in ("image_model", "video_model", "upscale_model"):
                             dest = component_path(item, install_dir)
                             await download_file(
@@ -527,6 +653,10 @@ class SetupJobs:
                             await proc.communicate()
                             if proc.returncode != 0:
                                 raise RuntimeError(f"pip install {item['pip_pkg']} failed (exit {proc.returncode})")
+                        elif item["kind"] == "safety_classifier":
+                            dest = await install_safety_classifier(install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
                         elif item["kind"] == "comfyui":
                             await self._install_comfyui(install_dir, tier, job, ev)
                             job["done"].append(cid)

@@ -9,12 +9,11 @@ Hard limits enforced here in code (cannot be disabled, never retried or bypassed
      inpainting or face reference. No face-swap, undress or nudify modes exist
      anywhere in Jiv. In normal mode, image input is allowed only for safe
      content with the safety checker forced on.
-  4. Output check hook using an open local NSFW + age-estimation classifier
-     when available: if an output appears to show a minor (or NSFW in safe mode),
+  4. Output check using an open local NSFW + age-estimation classifier (required in adult mode and for image input): if an output appears to show a minor (or NSFW in safe mode),
      discard the file immediately and record it in the audit log.
   5. Every generation attempt (allowed, blocked, or discarded) is audit-logged.
 """
-import os, re
+import math, os, re
 from pathlib import Path
 from . import adult as AD
 
@@ -189,8 +188,10 @@ def check_request(
     }
 
 
-# ---------------- Local output check (optional open classifier) ----------------
-_OUTPUT_CLASSIFIER = None  # injectable in tests: fn(image_path: Path) -> {"nsfw_score": float, "minor_suspected": bool, "est_age": float|None, "classifier": str}
+# ---------------- Local output check ----------------
+from . import safety_classifier as SF
+
+_OUTPUT_CLASSIFIER = None  # injectable in tests: fn(image_path: Path) -> dict
 
 
 def set_output_classifier(fn):
@@ -198,54 +199,133 @@ def set_output_classifier(fn):
     _OUTPUT_CLASSIFIER = fn
 
 
-def _default_local_classifier(image_path: Path):
-    """Best-effort local NSFW + age-estimation check if local open models & PIL/transformers are installed.
-    Never downloads weights automatically during generation; returns 'unavailable' if not installed."""
-    try:
-        from PIL import Image  # noqa: F401
-    except Exception:
-        return {"nsfw_score": 0.0, "minor_suspected": False, "est_age": None, "classifier": "unavailable"}
-    # Check if optional local transformers pipelines are pre-cached offline
-    try:
-        import transformers  # noqa: F401
-    except Exception:
-        return {"nsfw_score": 0.0, "minor_suspected": False, "est_age": None, "classifier": "unavailable"}
-    return {"nsfw_score": 0.0, "minor_suspected": False, "est_age": None, "classifier": "local_not_loaded"}
+def refusal_message(reason):
+    return (f"Generation blocked: the local image safety check is missing or not working ({reason}). "
+            "Click \"Install safety check\" to install or repair it.")
 
 
-def check_output_image(image_path, adult_mode: bool = False, safety_checker: bool = True):
-    """Run the local output classifier on a generated image.
-    If the classifier indicates a minor (minor_suspected=True or est_age < 21), discard the file immediately.
-    If not in adult_mode and safety_checker is on and nsfw_score >= 0.7, discard the file.
-    Returns dict(ok, discarded, reason, classifier, details).
+def ensure_classifier(install_dir):
+    try:
+        if _OUTPUT_CLASSIFIER is not None:
+            return {"ready": True, "reason": ""}
+        SF.request(install_dir, {"action": "ping"})
+        return {"ready": True, "reason": ""}
+    except Exception as e:
+        return {"ready": False, "reason": str(e) or type(e).__name__}
+
+
+def _delete(p):
+    try:
+        if p.exists():
+            p.unlink()
+    except OSError:
+        pass
+
+
+def _validated(res):
+    if not isinstance(res, dict) or not res:
+        raise SF.ClassifierUnavailable("The safety classifier returned no result.")
+    if res.get("classifier") in (None, "", "unavailable", "local_not_loaded") or str(res.get("classifier")).startswith("error:"):
+        raise SF.ClassifierUnavailable("The safety classifier is unavailable.")
+    if "nsfw_score" not in res or not ("minor_suspected" in res or "est_age" in res):
+        raise SF.ClassifierUnavailable("The safety classifier returned an incomplete result.")
+    score = float(res["nsfw_score"])
+    if not math.isfinite(score) or score < 0 or score > 1:
+        raise SF.ClassifierUnavailable("The safety classifier returned an invalid NSFW score.")
+    if res.get("est_age") is not None and not math.isfinite(float(res["est_age"])):
+        raise SF.ClassifierUnavailable("The safety classifier returned an invalid age.")
+    return score
+
+
+def check_output_image(image_path, adult_mode: bool = False, safety_checker: bool = True,
+                       *, install_dir=None, video: bool = False, required: bool = False, delete: bool = True):
+    """Classify an image or sampled video frames.
+    When required (adult mode, or normal mode with image input), any classifier failure discards the output.
+    delete=False is used for input images, which are rejected without removing the caller's file here.
     """
     p = Path(image_path)
-    fn = _OUTPUT_CLASSIFIER or _default_local_classifier
+    strict = bool(required or adult_mode)
+    total = 1
     try:
-        res = fn(p) or {}
+        if _OUTPUT_CLASSIFIER is not None:
+            # Injected classifiers are per-image; videos are decoded into frames here for compatibility.
+            if video:
+                frames = _injected_video(p, _OUTPUT_CLASSIFIER)
+            else:
+                frames = [_OUTPUT_CLASSIFIER(p)]
+            total = frames[0].get("_total", len(frames)) if frames and isinstance(frames[0], dict) else len(frames)
+        elif not install_dir and not strict:
+            return {"ok": True, "discarded": False, "reason": "", "classifier": "unavailable", "details": {}}
+        else:
+            if not strict and not SF.status(install_dir)["ready"]:
+                # Normal text-only generation keeps the previous optional behaviour only when nothing is installed.
+                if not SF.classifier_dir(install_dir).exists():
+                    return {"ok": True, "discarded": False, "reason": "", "classifier": "unavailable", "details": {}}
+            result = SF.request(install_dir, {"action": "check", "path": str(p.resolve()), "video": bool(video),
+                                              "every": SF.VIDEO_SAMPLE_EVERY})
+            frames = result.get("frames") or []
+            total = int(result.get("total_frames") or 0)
+            if video:
+                expected = sample_indices(total)
+                if [f.get("frame") for f in frames] != expected:
+                    raise SF.ClassifierUnavailable("Not all required video frames were checked.")
+        if not frames:
+            raise SF.ClassifierUnavailable("The safety classifier checked no frames.")
+        for res in frames:
+            score = _validated(res) if strict else float(res.get("nsfw_score") or 0.0)
+            minor = bool(res.get("minor_suspected"))
+            est_age = res.get("est_age")
+            if est_age is not None and float(est_age) < 21.0:
+                minor = True
+            where = f" (video frame {int(res.get('frame', 0)) + 1})" if video else ""
+            reason = ""
+            if minor:
+                reason = f"Output discarded: local age check flagged a possible minor{where}."
+            elif (not adult_mode) and (safety_checker or strict) and score >= 0.7:
+                reason = f"Output discarded: safety checker flagged NSFW content in normal mode{where}."
+            if reason:
+                if delete:
+                    _delete(p)
+                details = {k: v for k, v in res.items() if k != "_total"}
+                return {"ok": False, "discarded": True, "reason": reason,
+                        "classifier": res.get("classifier", "local"), "details": details,
+                        "frames_checked": [f.get("frame", 0) for f in frames]}
     except Exception as e:
-        return {"ok": True, "discarded": False, "reason": "", "classifier": f"error:{type(e).__name__}", "details": {}}
+        # Fail closed whenever a classifier is required, and also when an installed classifier breaks.
+        if delete:
+            _delete(p)
+        return {"ok": False, "discarded": True,
+                "reason": f"Output discarded: the local safety check failed ({str(e) or type(e).__name__}).",
+                "classifier": f"error:{type(e).__name__}", "details": {},
+                "classifier_unavailable": isinstance(e, SF.ClassifierUnavailable)}
 
-    minor = bool(res.get("minor_suspected"))
-    est_age = res.get("est_age")
-    if est_age is not None and float(est_age) < 21.0:
-        minor = True
-    nsfw_score = float(res.get("nsfw_score") or 0.0)
+    return {"ok": True, "discarded": False, "reason": "", "classifier": frames[0].get("classifier", "local"),
+            "details": {k: v for k, v in frames[0].items() if k != "_total"},
+            "frames_checked": [f.get("frame", 0) for f in frames], "total_frames": total}
 
-    if minor:
-        try:
-            if p.exists(): p.unlink()
-        except Exception:
-            pass
-        return {"ok": False, "discarded": True, "reason": "Output discarded: local age check flagged a possible minor.",
-                "classifier": res.get("classifier", "local"), "details": res}
 
-    if (not adult_mode) and safety_checker and nsfw_score >= 0.7:
-        try:
-            if p.exists(): p.unlink()
-        except Exception:
-            pass
-        return {"ok": False, "discarded": True, "reason": "Output discarded: safety checker flagged NSFW content in normal mode.",
-                "classifier": res.get("classifier", "local"), "details": res}
+def sample_indices(count, every=SF.VIDEO_SAMPLE_EVERY):
+    if count <= 0:
+        raise ValueError("No video frames could be decoded.")
+    every = max(1, int(every))
+    idx = list(range(0, count, every))
+    if idx[-1] != count - 1:
+        idx.append(count - 1)
+    return idx
 
-    return {"ok": True, "discarded": False, "reason": "", "classifier": res.get("classifier", "unavailable"), "details": res}
+
+def _injected_video(p, fn):
+    import tempfile
+    from PIL import Image
+    out = []
+    with Image.open(p) as im, tempfile.TemporaryDirectory() as tmp:
+        total = int(getattr(im, "n_frames", 1))
+        for i in sample_indices(total):
+            im.seek(i)
+            fp = Path(tmp) / f"frame_{i}.png"
+            im.convert("RGB").save(fp)
+            r = dict(fn(fp) or {})
+            r["frame"] = i
+            r["_total"] = total
+            out.append(r)
+    return out

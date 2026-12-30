@@ -22,13 +22,13 @@
     ).join(" ");
     const rows = (p.items || []).map(it => {
       const checked = it.recommended && !it.installed ? "checked" : "";
-      const tag = it.installed ? `<span class="tag ok">Installed</span>` : (it.recommended ? `<span class="tag">Recommended</span>` : `<span class="tag muted">Optional</span>`);
+      const tag = it.installed ? `<span class="tag ok">Installed</span>` : (it.required ? `<span class="tag warn">Required</span>` : (it.recommended ? `<span class="tag">Recommended</span>` : `<span class="tag muted">Optional</span>`));
       const adultTag = it.adult_only ? ` <span class="tag warn">18+ Adult Studio</span>` : "";
       const warn = it.warning ? `<div class="md-warn">${esc(it.warning)}</div>` : "";
       const unBtn = it.installed && it.kind !== "ollama" && it.kind !== "ollama_model"
         ? ` <button type="button" class="danger ghost sc-uninst" data-id="${esc(it.id)}">Uninstall</button>` : "";
       return `<tr>
-        <td><input type="checkbox" class="sc-chk" data-id="${esc(it.id)}" data-gb="${it.size_gb}" ${checked} ${it.installed ? "disabled" : ""}></td>
+        <td><input type="checkbox" class="sc-chk" data-id="${esc(it.id)}" data-gb="${it.size_gb}" ${checked} ${it.installed || it.required ? "disabled" : ""}></td>
         <td><b>${esc(it.name)}</b> ${tag}${adultTag}<div class="muted small">${esc(it.note || "")} · Licence: ${esc(it.license || "Open")}</div>${warn}</td>
         <td style="white-space:nowrap">${it.size_gb} GB</td>
         <td>${unBtn}</td>
@@ -55,6 +55,10 @@
         </div>
         ${!p.disk_ok ? `<div class="md-err">Not enough free disk space in ${esc(p.install_dir)}: need ~${p.disk_needed_gb} GB, only ${p.disk_free_gb} GB free. Choose another drive above.</div>` : ""}
       </div>
+      ${p.safety_classifier ? `<div class="md-card" id="scSafety"><b>Local safety check:</b> ${p.safety_classifier.ready ? "Installed and ready." : `<span class="md-warn">${esc(p.safety_classifier.reason)}</span>`}
+        <div class="muted small">Required for Adult Studio images and videos and for normal-mode image input. ${p.adult_enabled ? "Adult Studio is on, so Setup Center installs it automatically with your image and video tools." : ""} About 0.9 GB${p.safety_classifier.comfy_python ? "" : ", plus ComfyUI (about 2 GB download) if it is not installed"}.</div>
+        ${!p.safety_classifier.ready ? `<div class="md-actions"><button type="button" class="md-install-safety" data-from="setup">Install safety check</button></div>` : ""}
+        <div class="md-safety-status muted small"></div></div>` : ""}
       <div class="md-card">
         <h4>Components (sizes shown up front — nothing downloads until you click Install)</h4>
         <table class="md-tbl"><thead><tr><th></th><th>Component</th><th>Size</th><th></th></tr></thead><tbody>${rows}</tbody></table>
@@ -89,6 +93,12 @@
       await api("/api/setup/center/uninstall", { method: "POST", body: { id: b.dataset.id, install_dir: $("#scDir").value.trim() } });
       openSetupCenter($("#scDir").value.trim());
     });
+    bindSafety();
+    const sf = p.safety_classifier || {};
+    if (sf.job && sf.job.status === "running") pollInstall(sf.job.id);
+    else if (p.adult_enabled && !sf.ready && sf.comfy_python && !sf.job && p.install_dir === p.configured_dir) {
+      autoInstallSetupSafety(p.install_dir);
+    }
     $("#scOpenMedia").onclick = () => openMedia();
     $("#scInstRec").onclick = () => startInstall(true);
     $("#scInstSel").onclick = () => startInstall(false);
@@ -121,6 +131,63 @@
       if (j.status !== "running") { clearInterval(scPoll); scPoll = null; }
     };
     tick(); scPoll = setInterval(tick, 1200);
+  }
+
+  function safetyNotice(reason) {
+    const comfy = !!(medState.status && medState.status.safety_classifier && medState.status.safety_classifier.comfy_python);
+    return `<div class="md-card md-safety-notice">
+      <div class="md-err">The local safety check is required for this mode, and generation is blocked until it works. ${esc(reason || "")}</div>
+      <div class="muted small">Offline NSFW and age check · about 0.9 GB${comfy ? "" : " plus ComfyUI (about 2 GB download)"}.</div>
+      <div class="md-actions"><button type="button" class="md-install-safety">Install safety check</button></div>
+      <div class="md-safety-status muted small"></div>
+    </div>`;
+  }
+
+  async function autoInstallSetupSafety(idir) {
+    try {
+      const r = await api("/api/setup/center/safety", {method: "POST", body: {install_dir: idir, automatic: true}});
+      if (r.ok && $("#scProg")) pollInstall(r.job.id);
+      else if (!r.ok && $("#scProg")) $("#scProg").innerHTML = `<div class="md-err">${esc(r.error || "Safety check install could not start")}</div>`;
+    } catch (e) {
+      if ($("#scProg")) $("#scProg").innerHTML = `<div class="md-err">${esc(e.message || e)}</div>`;
+    }
+  }
+
+  function bindSafety() {
+    document.querySelectorAll(".md-install-safety").forEach(b => b.onclick = async () => {
+      const out = b.parentElement && b.parentElement.parentElement
+        ? b.parentElement.parentElement.querySelector(".md-safety-status") : null;
+      const say = t => { if (out) out.textContent = t; };
+      b.disabled = true;
+      say("Starting safety check installation…");
+      try {
+        const body = {};
+        if (b.dataset.from === "setup" && $("#scDir")) body.install_dir = $("#scDir").value.trim();
+        const r = await api("/api/setup/center/safety", {method: "POST", body});
+        if (!r.ok) throw new Error(r.error || "Safety check install could not start.");
+        const timer = setInterval(async () => {
+          if (!b.isConnected) { clearInterval(timer); return; }
+          try {
+            const j = await api("/api/setup/center/job/" + r.job.id);
+            say(`${j.status}${j.current ? " · " + j.current : ""} · ${Math.round((j.progress || {}).pct || 0)}%`);
+            if (j.status !== "running") {
+              clearInterval(timer);
+              if ((j.done || []).includes("safety_classifier")) {
+                say("Safety check installed.");
+                if (b.dataset.from === "setup") openSetupCenter(); else openMedia();
+              } else {
+                const e = (j.errors || []).map(x => x.error).join("; ");
+                say("Safety check installation failed" + (e ? ": " + e : "."));
+                b.disabled = false;
+              }
+            }
+          } catch (e) { clearInterval(timer); say(String(e.message || e)); b.disabled = false; }
+        }, 1000);
+      } catch (e) {
+        say(String(e.message || e));
+        b.disabled = false;
+      }
+    });
   }
 
   // ---------------- Images & Video ----------------
@@ -168,7 +235,7 @@
       : `<div class="muted small">No generated images or videos yet.</div>`;
 
     const qHtml = (st.jobs || []).slice(-5).reverse().map(j =>
-      `<div class="md-qrow"><b>${esc(j.mode)}</b> · ${esc(j.status)} (${j.progress || 0}%) · ${esc(j.prompt.slice(0, 50))} ${j.error ? `<span class="md-err">${esc(j.error)}</span>` : ""}</div>`
+      `<div class="md-qrow"><b>${esc(j.mode)}</b> · ${esc(j.status)} (${j.progress || 0}%) · ${esc(j.prompt.slice(0, 50))} ${j.error ? `<span class="md-err">${esc(j.error)}</span>` : ""}${j.needs_safety_install && !(st.safety_classifier && st.safety_classifier.ready) ? `<div class="md-actions"><button type="button" class="md-install-safety">Install safety check</button></div><div class="md-safety-status muted small"></div>` : ""}</div>`
     ).join("") || `<div class="muted small">Queue is empty.</div>`;
 
     modal(`<div class="md-wrap">
@@ -197,6 +264,8 @@
         </div>`;
       })()}
       ${adultOn ? `<div class="md-warn">18+ Adult Studio active: fictional adults only. Minors, real/identifiable people and non-consent are strictly blocked. Input images (img2img, img2video, upscaling, face reference) are disabled.</div>` : ""}
+      ${(adultOn || needsImg) && st.safety_classifier && !st.safety_classifier.ready
+        ? safetyNotice(st.safety_classifier.reason) : ""}
       <div class="md-tabs">${tabs}</div>
       <div class="md-card">
         <div class="md-grid">
@@ -224,6 +293,7 @@
     </div>`);
     $("#modalCard").classList.add("wide");
 
+    bindSafety();
     document.querySelectorAll(".md-tab").forEach(b => b.onclick = () => { medState.mode = b.dataset.mode; renderMedia(); });
     $("#mdToSetup").onclick = () => openSetupCenter();
     if ($("#mdStartComfy")) $("#mdStartComfy").onclick = async () => {
@@ -294,7 +364,11 @@
     const r = await fetch("/api/media/generate", { method: "POST", headers: { "Content-Type": "application/json", "X-Jiv-Token": TOKEN }, body: JSON.stringify(body) });
     const d = await r.json();
     if (!r.ok || !d.ok) {
-      $("#mdMsg").innerHTML = `<div class="md-err">${esc(d.error || d.detail || "Generation blocked or failed.")}</div>`;
+      const err = esc(d.error || d.detail || "Generation blocked or failed.");
+      $("#mdMsg").innerHTML = d.needs_safety_install
+        ? `<div class="md-err">${err}</div><div class="md-actions"><button type="button" class="md-install-safety">Install safety check</button></div><div class="md-safety-status muted small"></div>`
+        : `<div class="md-err">${err}</div>`;
+      bindSafety();
       return;
     }
     $("#mdMsg").innerHTML = `<div class="muted">Queued job ${esc(d.job.id)} (seed ${d.job.seed}, ETA ~${fmtSec(d.job.eta_s)})…</div>`;
@@ -304,7 +378,11 @@
       const j = await api("/api/media/job/" + d.job.id);
       if (j.status === "done" || j.status === "error" || j.status === "discarded") {
         clearInterval(medPoll); medPoll = null;
-        openMedia();
+        await openMedia();
+        if (j.needs_safety_install && $("#mdMsg")) {
+          $("#mdMsg").innerHTML = safetyNotice(j.error);
+          bindSafety();
+        }
       } else {
         $("#mdMsg").innerHTML = `<div class="muted">Job ${esc(j.id)}: ${esc(j.status)} (${j.progress || 0}%)…</div>`;
       }

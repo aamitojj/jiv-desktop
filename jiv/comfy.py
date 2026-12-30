@@ -293,6 +293,29 @@ class MediaManager:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    @staticmethod
+    def _default_install_dir():
+        from .setup_center import default_install_dir
+        return default_install_dir()
+
+    @staticmethod
+    def _remove_comfy_output(install_dir, out_info):
+        """Remove the local ComfyUI copy of generated media after Jiv has downloaded it."""
+        if not out_info:
+            return
+        kind = out_info.get("type", "output")
+        if kind not in ("output", "temp"):
+            return
+        root = Path(install_dir) / "ComfyUI"
+        for base in (root / kind, root / "ComfyUI" / kind):
+            try:
+                b = base.resolve()
+                target = (b / str(out_info.get("subfolder") or "") / str(out_info.get("filename") or "")).resolve()
+                if b in target.parents and target.is_file():
+                    target.unlink()
+            except OSError:
+                pass
+
     def enqueue(self, req: dict, *, adult_mode: bool = False, tier_id: str = "vram_4", agent_name: str = "Jiv"):
         """Validate safety rules, audit-log, and start a queued generation job."""
         mode = str(req.get("mode") or "txt2img").lower()
@@ -305,6 +328,19 @@ class MediaManager:
         if not chk["allowed"]:
             self.db.audit(agent_name, "media_generate", {"mode": mode, "prompt": prompt[:200], "adult_mode": adult_mode, "categories": chk["categories"]}, "blocked", chk["reason"])
             return {"ok": False, "blocked": True, "categories": chk["categories"], "error": chk["reason"]}
+
+        from . import safety_classifier as SF
+        uses_image = bool(input_img) or mode in ("img2img", "img2vid", "upscale")
+        strict = bool(adult_mode or uses_image)
+        idir = str(self.cfg.get("media_install_dir") or self._default_install_dir())
+        if strict:
+            ready = MS.ensure_classifier(idir)
+            if not ready["ready"]:
+                msg = MS.refusal_message(ready["reason"])
+                self.db.audit(agent_name, "media_generate", {"mode": mode, "prompt": prompt[:200], "adult_mode": bool(adult_mode),
+                              "categories": ["safety_classifier_unavailable"]}, "blocked", msg)
+                return {"ok": False, "blocked": True, "categories": ["safety_classifier_unavailable"],
+                        "needs_safety_install": True, "error": msg}
 
         model = str(req.get("model") or "v1-5-pruned-emaonly.safetensors")
         family = str(req.get("family") or "sd15")
@@ -325,6 +361,8 @@ class MediaManager:
             "steps": steps, "frames": frames if mode in ("txt2vid", "img2vid") else 1, "adult_mode": bool(adult_mode),
             "safety_checker": chk["safety_checker"], "eta_s": eta, "started": time.time(), "error": "", "item": None,
         }
+        job["classifier_required"] = strict
+        job["needs_safety_install"] = False
         self.jobs[jid] = job
         self.db.audit(agent_name, "media_generate", {"id": jid, "mode": mode, "model": model, "seed": seed, "adult_mode": adult_mode, "prompt": prompt[:200]}, "queued")
 
@@ -337,8 +375,33 @@ class MediaManager:
 
         async def run():
             job["status"] = "running"; job["progress"] = 10
+            fpath = None
+            verified = False
+            out_info = None
             try:
+                if strict:
+                    ready = await asyncio.to_thread(MS.ensure_classifier, idir)
+                    if not ready["ready"]:
+                        job["needs_safety_install"] = True
+                        raise RuntimeError(MS.refusal_message(ready["reason"]))
                 up_name = ""
+                if strict and uses_image:
+                    if not input_img or not Path(input_img).is_file():
+                        raise RuntimeError("The input image is missing. Upload it again.")
+                    inp = await asyncio.to_thread(MS.check_output_image, input_img, False, True,
+                                                  install_dir=idir, required=True, delete=False)
+                    if inp["discarded"]:
+                        reason = inp["reason"].replace("Output discarded:", "Input image blocked:", 1)
+                        job["status"] = "discarded"; job["error"] = reason
+                        job["needs_safety_install"] = bool(inp.get("classifier_unavailable"))
+                        self.db.audit(agent_name, "media_input_check", {"id": jid, "classifier": inp["classifier"]}, "discarded", reason)
+                        try:
+                            ip = Path(input_img).resolve()
+                            if ip.parent == (self.root / "inputs").resolve():
+                                ip.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        return
                 if input_img and Path(input_img).exists():
                     up = await cl.upload_image(input_img)
                     up_name = up.get("name") or Path(input_img).name
@@ -370,16 +433,42 @@ class MediaManager:
                 raw = await cl.fetch_output(out_info["filename"], out_info.get("subfolder", ""), out_info.get("type", "output"))
                 ext = Path(out_info["filename"]).suffix or (".webp" if mode in ("txt2vid", "img2vid") else ".png")
                 fname = f"{jid}{ext}"
-                fpath = self.root / fname
+                # Keep unchecked output in a private directory; the gallery endpoint cannot serve it.
+                pending = self.root / "pending"
+                pending.mkdir(parents=True, exist_ok=True)
+                fpath = pending / fname
                 fpath.write_bytes(raw)
+                job["progress"] = 95
+                is_video = mode in ("txt2vid", "img2vid") or ext.lower() in (".mp4", ".webm", ".mkv", ".mov", ".avi", ".gif")
 
-                # Local output check (age/NSFW classifier where available)
-                if ext.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                    ochk = await asyncio.to_thread(MS.check_output_image, fpath, adult_mode, chk["safety_checker"])
-                    if ochk["discarded"]:
-                        job["status"] = "discarded"; job["error"] = ochk["reason"]
-                        self.db.audit(agent_name, "media_output_check", {"id": jid, "classifier": ochk["classifier"]}, "discarded", ochk["reason"])
-                        return
+                ochk = await asyncio.to_thread(MS.check_output_image, fpath, adult_mode, chk["safety_checker"],
+                                               install_dir=idir, video=is_video, required=strict)
+                if strict and ochk.get("classifier") in ("", None, "unavailable", "local_not_loaded"):
+                    ochk = {"discarded": True, "classifier": "unavailable",
+                            "reason": "Output discarded: the required local safety check did not run.",
+                            "classifier_unavailable": True}
+                if ochk["discarded"]:
+                    fpath.unlink(missing_ok=True)
+                    self._remove_comfy_output(idir, out_info)
+                    job["status"] = "discarded"; job["error"] = ochk["reason"]
+                    job["needs_safety_install"] = bool(ochk.get("classifier_unavailable"))
+                    self.db.audit(agent_name, "media_output_check",
+                                  {"id": jid, "classifier": ochk["classifier"], "video": is_video,
+                                   "adult_mode": bool(adult_mode), "frames_checked": ochk.get("frames_checked", []),
+                                   "flagged_frame": (ochk.get("details") or {}).get("frame")},
+                                  "discarded", ochk["reason"])
+                    return
+                if strict:
+                    # Adult output and image-derived output should not leave unchecked/unmanaged copies behind.
+                    self._remove_comfy_output(idir, out_info)
+                os.replace(fpath, self.root / fname)
+                verified = True
+                job["safety"] = {"classifier": ochk["classifier"], "frames_checked": ochk.get("frames_checked", [])}
+                if strict:
+                    self.db.audit(agent_name, "media_output_check",
+                                  {"id": jid, "classifier": ochk["classifier"], "video": is_video,
+                                   "frames_checked": ochk.get("frames_checked", []),
+                                   "total_frames": ochk.get("total_frames", 1)}, "ok")
 
                 item = {
                     "id": jid, "file": fname, "url": f"/api/media/file/{fname}", "kind": "video" if mode in ("txt2vid", "img2vid") else "image",
@@ -393,6 +482,13 @@ class MediaManager:
                 job["status"] = "error"; job["error"] = str(e)
                 self.db.audit(agent_name, "media_generate", {"id": jid, "mode": mode, "model": model}, "error", str(e)[:300])
             finally:
+                if strict and not verified and out_info:
+                    self._remove_comfy_output(idir, out_info)
+                if fpath is not None and not verified:
+                    try:
+                        fpath.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 self._inflight[cl.base_url] = max(0, self._inflight.get(cl.base_url, 1) - 1)
 
         asyncio.create_task(run())

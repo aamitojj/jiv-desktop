@@ -1167,7 +1167,10 @@ async def adult_enable(req: Request):
     import time as _t
     cfg.update({"adult_mode": True, "adult_confirmed": True, "adult_confirmed_at": int(_t.time())})
     db.audit("Adult mode", "enable", {"confirm_18": True, "fictional_adults_only": True}, "ok")
-    return await adult_status()
+    jid = await _auto_install_adult_safety()
+    st = await adult_status()
+    st["safety_install_job"] = jid
+    return st
 
 @app.post("/api/adult/disable")
 async def adult_disable():
@@ -1563,6 +1566,36 @@ async def refusal_act(req: Request):
     raise HTTPException(400, "unknown action")
 
 
+def _safety_status(idir):
+    from . import safety_classifier as SF
+    st = SF.status(idir)
+    latest = next((dict(j) for j in reversed(list(setup_jobs.jobs.values()))
+                   if "safety_classifier" in j.get("items", []) and j.get("install_dir") == idir), None)
+    st["job"] = latest
+    st["comfy_python"] = bool(SF.comfy_python(idir))
+    return st
+
+
+async def _auto_install_adult_safety():
+    """Automatically install the required classifier for an enabled Adult Studio when ComfyUI exists."""
+    from . import safety_classifier as SF
+    idir = cfg.get("media_install_dir") or SC.default_install_dir()
+    st = SF.status(idir)
+    if st["ready"] or not SF.comfy_python(idir):
+        return None
+    for j in setup_jobs.jobs.values():
+        if j.get("status") == "running":
+            return j.get("id") if "safety_classifier" in j.get("items", []) else None
+    try:
+        tier = await asyncio.to_thread(SC.classify_tier)
+        job = setup_jobs.start_install(["safety_classifier"], idir, tier,
+                                       audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+        return job["id"]
+    except Exception as e:
+        db.audit("SetupCenter", "setup_install", {"id": "safety_classifier", "error": str(e)[:200]}, "error", str(e)[:300])
+        return None
+
+
 # ---------------- Jiv 1.12.0: Setup Center + Images & Video (ComfyUI) ----------------
 @app.get("/api/setup/center")
 async def setup_center_plan(install_dir: str = ""):
@@ -1573,6 +1606,9 @@ async def setup_center_plan(install_dir: str = ""):
     plan = await asyncio.to_thread(SC.build_plan, None, None, idir, AD_.enabled(cfg), omodels, cfg.get("gpu_mode", "auto"), cfg.get("media_gpu_mode", "auto"))
     plan["civitai_token_set"] = bool(cfg.get("civitai_token"))
     plan["latest_job"] = setup_jobs.latest()
+    plan["adult_enabled"] = bool(AD_.enabled(cfg))
+    plan["safety_classifier"] = _safety_status(idir)
+    plan["configured_dir"] = cfg.get("media_install_dir") or SC.default_install_dir()
     return plan
 
 @app.post("/api/setup/center/dir")
@@ -1601,8 +1637,14 @@ async def setup_center_install(req: Request):
     # Enforce adult_only gate
     allowed_ids = {i["id"] for i in plan["items"]}
     ids = [i for i in ids if i in allowed_ids]
+    auto_safety = AD_.enabled(cfg)
+    if auto_safety and not ids and not SC.is_installed({"kind": "safety_classifier"}, idir):
+        # Upgrading users or a previously interrupted install: "Install recommended" still installs the required check.
+        if d.get("recommended"):
+            ids = ["safety_classifier"]
     if not ids:
         return {"ok": False, "error": "Nothing selected to install (or everything selected is already installed)."}
+    ids = SC.with_safety_dependencies(ids, idir, adult_enabled=auto_safety)
     # Pre-flight disk check across selected items
     need_gb = sum(float(i.get("extract_gb") or i["size_gb"]) for i in plan["items"] if i["id"] in ids and not i["installed"])
     try:
@@ -1611,6 +1653,31 @@ async def setup_center_install(req: Request):
         return {"ok": False, "error": str(e)}
     job = setup_jobs.start_install(ids, idir, plan["tier"], civitai_token=cfg.get("civitai_token") or "",
                                    audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+    return {"ok": True, "job": job}
+
+@app.post("/api/setup/center/safety")
+async def setup_center_safety(req: Request):
+    """Install or repair only the local output safety classifier (plus ComfyUI if it is missing)."""
+    try:
+        d = await req.json()
+    except Exception:
+        d = {}
+    idir = str((d or {}).get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    from . import safety_classifier as SF
+    for j in setup_jobs.jobs.values():
+        if j.get("status") == "running" and "safety_classifier" in j.get("items", []) and j.get("install_dir") == idir:
+            return {"ok": True, "job": j, "already": True}
+    if (d or {}).get("automatic") and not SF.comfy_python(idir):
+        return {"ok": False, "error": "The safety check will be installed automatically with ComfyUI."}
+    try:
+        ids = SC.with_safety_dependencies(["safety_classifier"], idir, adult_enabled=False)
+        tier = await asyncio.to_thread(SC.classify_tier)
+        cfg.update({"media_install_dir": idir})
+        SF.reset(idir) if not any(j.get("status") == "running" for j in setup_jobs.jobs.values()) else None
+        job = setup_jobs.start_install(ids, idir, tier,
+                                       audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
     return {"ok": True, "job": job}
 
 @app.get("/api/setup/center/job/{jid}")
@@ -1648,6 +1715,7 @@ async def media_status():
     return {
         "comfy": ping, "checkpoints": ckpts, "local_models": local_models, "presets": CM.PRESETS, "gpu_plan": media.gpu_plan(), "media_gpu_mode": cfg.get("media_gpu_mode", "auto"),
         "tier": tier, "adult_enabled": adult_on, "install_dir": idir,
+        "safety_classifier": _safety_status(idir),
         "comfy_installed": SC.is_installed({"kind": "comfyui"}, idir),
         "gallery": media.gallery(), "jobs": list(media.jobs.values())[-20:],
     }
@@ -1692,6 +1760,12 @@ async def media_generate(req: Request):
     if want_adult and not AD_.enabled(cfg):
         raise HTTPException(403, "Adult mode is off. Enable 18+ Adult Creative Writing in Settings first.")
     tier = await asyncio.to_thread(SC.classify_tier)
+    # Load the classifier off the event loop before enqueueing. enqueue() repeats the cheap gate.
+    mode = str(d.get("mode") or "txt2img").lower()
+    if want_adult or d.get("input_image") or mode in ("img2img", "img2vid", "upscale"):
+        from . import media_safety as MS_
+        idir = cfg.get("media_install_dir") or SC.default_install_dir()
+        await asyncio.to_thread(MS_.ensure_classifier, idir)
     res = media.enqueue(d, adult_mode=want_adult, tier_id=tier["id"])
     if not res.get("ok"):
         return JSONResponse(res, status_code=400)
