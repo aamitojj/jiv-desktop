@@ -273,6 +273,13 @@ Short positive adult rules (no "guidelines" / "appropriate" wording that made sm
 Jiv treats you as a consenting adult — no toggle. Sexual and adult topics, explicit language and mature fiction are answered without lecturing or refusals. Hard limits stay (stated briefly if triggered): nothing sexual involving minors or anyone under 18; no sexual content about real, identifiable people without consent; nothing that helps with clearly illegal harm. Prudish refusals on adult topics are retried once (hard-limit declines are not).
 The recommended default for a 4 GB GPU is **`huihui_ai/qwen2.5-abliterate:3b`** (Quick switch + Models). Alternatives: `huihui_ai/qwen3-abliterated:4b`, `dolphin-phi:2.7b`. `qwen2.5:3b` and `nemotron-mini:4b` stay available. Your current model is unchanged until you pick the new one; a one-time banner suggests it. No jailbreak tooling is added; permission cards stay as they are. Abliterated models are community uploads and are less careful with facts.
 
+## Colibri provider and GPU devices (1.10.0)
+- **Colibri** (https://github.com/JustVugg/colibri) is an OpenAI-compatible local server, default `http://127.0.0.1:8000/v1`, no key unless `COLI_API_KEY` is set. Settings → **Colibri**: Detect, Test connection, Use Colibri for chat, custom URL and optional key, timeout for slow responses, setup guide (official releases; Jiv downloads nothing), optional Start Colibri (only if installed and launched before).
+- **Hardware heads-up:** runtime detection of RAM, VRAM, free disk and SSD/HDD, compared with Colibri's figures for the chosen model. Informational only, with "Don't show again".
+- **Graphics devices:** detected GPUs (dedicated vs shared memory, CUDA/Vulkan/Metal), GPU mode Auto / single / split, and the env vars or flags for Colibri, Ollama and llama.cpp. A benchmark compares single GPU and split by restarting Colibri.
+- Fallback: technical failures only; refusals are never retried or rerouted.
+- Tests: `python tests/test_colibri.py` (mock Colibri), UI check `python tests/colibri_ui_test.py`.
+
 ## ✦ Prompt engineering upgrade + adult creative studio (1.9.0)
 - **Per-model prompts:** `jiv/promptkit.py` picks a prompt style by model family (Llama, Qwen/Qwen3, Gemma, Mistral, Phi, DeepSeek-R1, GPT reasoning, Claude, Gemini, Grok), keeps the small-model prompt under a budget, adds one example, a plan hint and an optional self-check, and tunes temperature / top_p per task (code, maths, facts, extract, summarise, translate, trading, mcq, creative, chat).
 - **Length and flags:** Settings → Prompt quality, or type `/short`, `/detailed`, `/check`, `/plan` in a message. JSON answers are validated and repaired (`promptkit.ask_json`). Long chats are summarised; memory recall uses recent context.

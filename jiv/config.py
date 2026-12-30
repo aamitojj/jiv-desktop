@@ -36,6 +36,14 @@ DEFAULTS = {
     "fallback_models": [],       # 1.5.3: preferred fallback models (installed only); empty = smallest installed model under fallback_max_gb
     "fallback_max_gb": 3.5,      # 1.5.3: auto-pick only models up to this size (8 GB RAM friendly)
     "stall_timeout": 180,
+    "colibri_url": "http://127.0.0.1:8000/v1",  # 1.10.0: Colibri's OpenAI-compatible API (default port 8000)
+    "colibri_key": "",            # 1.10.0: only needed if Colibri was started with COLI_API_KEY
+    "colibri_timeout": 900,       # 1.10.0: seconds without data before a Colibri request counts as stalled (it can be slow)
+    "colibri_fallback": True,
+    "colibri_hide_heads_up": False,
+    "gpu_mode": "auto",           # 1.10.0: auto | single | split
+    "gpu_devices": [],            # 1.10.0: manual device ids (empty = automatic)
+    "gpu_ratio": "",              # 1.10.0: llama.cpp --tensor-split, e.g. "3,1"  # 1.10.0: "don't show again" for the hardware heads-up     # 1.10.0: a technical failure of the selected model may fall back to a running Colibri (never on a refusal)
     "prompt_improve": True,     # 1.5.4: clarify rough wording once before answering (original stays in chat)
     "prompt_improve_timeout": 25,  # 1.5.4: seconds for the improve call; on timeout answer the original
         # 1.5.3: seconds without any data from the model before it counts as a timeout
@@ -113,6 +121,7 @@ PROVIDERS = {
     "lmstudio":  {"label": "LM Studio",     "base_url": "http://localhost:1234/v1",  "key": False},
     "llamacpp":  {"label": "llama.cpp server", "base_url": "http://localhost:8080/v1", "key": False},
     "vllm":      {"label": "vLLM",          "base_url": "http://localhost:8000/v1",  "key": False},
+    "colibri":   {"label": "Colibri",       "base_url": "http://127.0.0.1:8000/v1",  "key": False},   # 1.10.0
     "jan":       {"label": "Jan",           "base_url": "http://localhost:1337/v1",  "key": False},
     "localai":   {"label": "LocalAI",       "base_url": "http://localhost:8080/v1",  "key": False},
     "openrouter":{"label": "OpenRouter",    "base_url": "https://openrouter.ai/api/v1", "key": True},
@@ -155,6 +164,8 @@ class Config:
 
     def public(self):
         d = dict(self.data)
+        d["colibri_key_set"] = bool(d.get("colibri_key"))
+        d["colibri_key"] = ("••••" + d["colibri_key"][-4:]) if d.get("colibri_key") else ""
         d["api_key_set"] = bool(d.get("api_key"))
         d["api_key"] = ("••••" + d["api_key"][-4:]) if d.get("api_key") else ""
         d["trade_ai_keys"] = {k: bool(v) for k, v in (d.get("trade_ai_keys") or {}).items()}

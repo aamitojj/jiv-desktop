@@ -3,6 +3,7 @@ import asyncio, json, re, time, uuid
 from . import tools as T
 from . import uploads as U
 from .providers import stream_chat, ProviderError
+from . import colibri as COLI
 from . import reliability as R
 from . import english as EN
 from . import prompt_improve as PI
@@ -619,18 +620,24 @@ class Runner:
             await emit({"type": "step", "agent": agent["name"], "depth": depth})
             t0 = time.time(); t_first = None
             if depth == 0: self.turn.setdefault(cid, {})["partial"] = ""
+            coli_watch = None
             try:
+                if COLI.is_colibri_url(base, self.cfg):
+                    coli_watch = asyncio.create_task(self._colibri_watch(base, key, emit, depth))
                 async for kind, val in stream_chat(base, key, model, msgs, tune["temperature"],
                                                    T.schemas(allowed, small) if native and not no_tools else None,
-                                                   timeout=float(self.cfg.get("stall_timeout", 180) or 180),
+                                                   timeout=COLI.chat_timeout(self.cfg, base),
                                                    extra={"top_p": tune.get("top_p"), "max_tokens": mt or None}):
+                    if coli_watch is not None: coli_watch.cancel(); coli_watch = None
                     if kind == "text":
                         if t_first is None: t_first = time.time()
                         text += val; await emit({"type": "text", "delta": val, "depth": depth})
                         if depth == 0: self.turn[cid]["partial"] = text
                     elif kind == "tool_calls": calls = val
                     elif kind == "usage": usage = val
+                if coli_watch is not None: coli_watch.cancel(); coli_watch = None
             except ProviderError as e:
+                if coli_watch is not None: coli_watch.cancel(); coli_watch = None
                 if native and e.tools_unsupported and not text:
                     self.native_ok[(base, model)] = False
                     await emit({"type": "notice", "text": "Model has no native tool support — using JSON tool mode."})
@@ -638,13 +645,16 @@ class Runner:
                 policy_like = content_ctx and e.status in (400, 403, 451)   # may be a provider content policy: shown as-is, never re-routed
                 fb = None if fb_used or depth or policy_like else await self.pick_fallback(agent, cid, model, f"server error {e.status}", emit)
                 if fb:
-                    model, fb_used, nudge, small = fb, True, None, is_small_model(fb); continue
+                    model, fb_used, nudge, small = fb, True, None, is_small_model(fb)
+                    base, key = self._fb_conn(cid, base, key); continue
                 raise
             except (httpx.TimeoutException, httpx.TransportError) as e:
+                if coli_watch is not None: coli_watch.cancel(); coli_watch = None
                 reason = "timed out" if isinstance(e, httpx.TimeoutException) else "could not connect"
                 fb = None if fb_used or depth else await self.pick_fallback(agent, cid, model, reason, emit)
                 if fb:
-                    model, fb_used, nudge, small = fb, True, None, is_small_model(fb); continue
+                    model, fb_used, nudge, small = fb, True, None, is_small_model(fb)
+                    base, key = self._fb_conn(cid, base, key); continue
                 raise ProviderError(504 if reason == "timed out" else 503, f"The model {reason} ({model}).")
             parsed = []
             for c in calls:
@@ -674,7 +684,8 @@ class Runner:
                 fb = await self.pick_fallback(agent, cid, model, "empty answer" if tp == "empty" else "garbled output", emit)
                 if fb:
                     await emit({"type": "replace_text", "text": "", "depth": depth})
-                    model, fb_used, nudge, first_try, small = fb, True, None, None, is_small_model(fb); continue
+                    model, fb_used, nudge, first_try, small = fb, True, None, None, is_small_model(fb)
+                    base, key = self._fb_conn(cid, base, key); continue
             if not parsed and nudge is None and not fb_used and self.cfg.get("quality_guard", True) and not is_self_change(query) and not is_hard_limit(query) and not story:
                 clean = strip_think(text)
                 refused = looks_like_refusal(clean)
@@ -749,6 +760,7 @@ class Runner:
 
     async def _collect(self, base, key, model, messages, timeout=25, temperature=0.2):
         """One bounded, non-streaming-to-the-UI model call (helper passes: summary, verification). Raises on timeout/error."""
+        if COLI.is_colibri_url(base, self.cfg): timeout = max(timeout, min(COLI.chat_timeout(self.cfg, base), timeout * 6))   # 1.10.0: Colibri can be slow
         out = []
         async def go():
             async for kind, val in stream_chat(base, key, model, messages, temperature, None, timeout=timeout):
@@ -809,6 +821,7 @@ class Runner:
             await emit({"type": "prompt_improved", "status": "skipped", "reason": reason, "original": query, "improved": query})
             return
         timeout = float(self.cfg.get("prompt_improve_timeout", 25) or 25)
+        if COLI.is_colibri_url(base, self.cfg): timeout = max(timeout, min(COLI.chat_timeout(self.cfg, base), timeout * 6))
         await emit({"type": "notice", "text": "✎ Clarifying your question…"})
         result = await PI.improve(query, base=base, key=key, model=model, timeout=timeout, use_model=True)
         # content decline in non-JSON prose
@@ -836,20 +849,73 @@ class Runner:
                   "original": query, "improved": query, "reason": result.get("reason")}
             await emit(ev)
 
+    async def _colibri_watch(self, base, key, emit, depth):
+        """Colibri can take a long time before the first token (model loading from disk, queued requests). Tell the user."""
+        try:
+            h = await COLI.health(base, key)
+            if h.get("state") == "loading":
+                await emit({"type": "notice", "text": "Colibri: loading model… (the engine is still starting; the answer begins when it is ready)"})
+            await asyncio.sleep(8)
+            await emit({"type": "notice", "text": "Colibri is still working on the first token. Large models streamed from disk can be slow; Jiv waits up to "
+                        f"{int(COLI.chat_timeout(self.cfg, base))} s."})
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+
+    def _fb_conn(self, cid, base, key):
+        """Server of the fallback chosen by pick_fallback (another server only when it fell back to Colibri / from Colibri)."""
+        t = (self.turn.get(cid) or {}).get("fb_target")
+        return (t["base"], t["key"]) if t else (base, key)
+
+    async def _colibri_target(self):
+        """A running, ready Colibri with a chat model, or None. Never starts or downloads anything."""
+        if not self.cfg.get("colibri_fallback", True): return None
+        url = COLI.norm_url(self.cfg.get("colibri_url") or COLI.DEFAULT_URL)
+        key = self.cfg.get("colibri_key") or ""
+        r = await COLI.probe(url, key, timeout=2.0)
+        if not (r["colibri"] and r["state"] == "ready" and r["models"]):
+            if url != COLI.DEFAULT_URL: return None
+            d = await COLI.detect("", key, timeout=1.5)
+            r = next((f for f in d["found"] if f["state"] == "ready" and f["models"]), None)
+            if not r: return None
+        return {"base": r["url"], "key": key, "model": r["models"][0], "label": "Colibri"}
+
     async def pick_fallback(self, agent, cid, primary, reason, emit):
-        """At most one fallback per user message, only to an installed Ollama model on the same server. Never downloads."""
+        """At most one fallback per user message. Never downloads. Order (1.10.0):
+        1. another INSTALLED Ollama model on the same server (as before);
+        2. if the selected server is Colibri and it failed technically: an installed local Ollama model;
+        3. if the selected server is not Colibri and it failed technically: a running Colibri, if colibri_fallback is on.
+        Only called for technical failures; content refusals never reach it."""
         st = self.turn.setdefault(cid, {})
         if st.get("fb_used") or not self.cfg.get("fallback_enabled", True): return None
         st["fb_used"] = True
+        st.pop("fb_target", None)
         base, ourl = self.cfg.get("base_url") or "", self.cfg.get("ollama_url") or "http://localhost:11434"
-        if urlparse(base).netloc != urlparse(ourl).netloc: return None          # cloud / other server: no Ollama models to fall back to
-        try: inst = await R.installed_models(ourl)
-        except Exception: return None
-        fb = R.choose_fallback(inst, primary, self.cfg.get("fallback_models") or [], float(self.cfg.get("fallback_max_gb", 3.5) or 3.5))
+        same = urlparse(base).netloc == urlparse(ourl).netloc
+        on_colibri = self.cfg.get("provider") == "colibri" or COLI.is_colibri_url(base, self.cfg)
+        fb, target = None, None
+        if same and not on_colibri:
+            try: inst = await R.installed_models(ourl)
+            except Exception: inst = []
+            fb = R.choose_fallback(inst, primary, self.cfg.get("fallback_models") or [], float(self.cfg.get("fallback_max_gb", 3.5) or 3.5))
+        elif on_colibri:
+            try: inst = await R.installed_models(ourl)
+            except Exception: inst = []
+            fb = R.choose_fallback(inst, "", self.cfg.get("fallback_models") or [], float(self.cfg.get("fallback_max_gb", 3.5) or 3.5))
+            if fb: target = {"base": ourl.rstrip("/") + "/v1", "key": "", "label": "Ollama"}
+        if not fb and not on_colibri:
+            try: target = await self._colibri_target()
+            except Exception: target = None
+            if target and COLI.norm_url(target["base"]) != COLI.norm_url(base): fb = target["model"]
+            else: target = None
         if not fb: return None
-        self.db.audit(agent["name"], "fallback_model", {"from": primary, "to": fb, "reason": reason}, "retry")
+        if target: st["fb_target"] = target
+        self.db.audit(agent["name"], "fallback_model", {"from": primary, "to": fb, "reason": reason, **({"server": target["label"]} if target else {})}, "retry")
         await emit({"type": "replace_text", "text": "", "depth": 0})
-        await emit({"type": "notice", "text": R.FALLBACK_NOTICE.format(primary=primary, reason=reason, fallback=fb)})
+        txt = R.FALLBACK_NOTICE.format(primary=primary, reason=reason, fallback=fb)
+        if target: txt += f" ({target['label']})"
+        await emit({"type": "notice", "text": txt})
         return fb
 
     async def call_tool(self, agent, c, emit, depth):

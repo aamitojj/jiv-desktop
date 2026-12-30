@@ -19,6 +19,11 @@ CLOUD_HINTS = ("openai.com", "anthropic.com", "googleapis.com", "openrouter.ai",
 
 FAMILIES = [   # first match wins
     ("deepseek-r1", r"deepseek[-_ ]?r1|\br1\b|qwq|reasoner", {"label": "DeepSeek-R1 / reasoning", "system_in_user": True, "few_shot": False, "cot": "internal", "tmin": 0.5, "tmax": 0.7}),
+    # 1.10.0: families served by Colibri (large MoE models). They have a system role; reasoning arrives separately as reasoning_content.
+    ("glm", r"glm|chatglm|mistral[-_ ]?large[-_ ]?4", {"label": "GLM (Z.ai)", "cot": "internal", "tmin": 0.6, "tmax": 1.0}),
+    ("kimi", r"kimi|moonshot", {"label": "Kimi (Moonshot)", "cot": "internal", "tmin": 0.6, "tmax": 1.0}),
+    ("mimo", r"mimo", {"label": "MiMo (Xiaomi)", "cot": "internal", "tmin": 0.6, "tmax": 1.0}),
+    ("deepseek", r"deepseek", {"label": "DeepSeek V3/V4", "cot": "internal", "tmin": 0.6, "tmax": 1.0}),
     ("gpt-reasoning", r"(?:^|[/:\-])o[134](?:-|$|[-:])|gpt-5|o1-|o3-|o4-", {"label": "OpenAI reasoning", "few_shot": False, "cot": "internal", "no_sampling": True}),
     ("qwen3", r"qwen3|qwen-3", {"label": "Qwen 3", "cot": "switch", "tmin": 0.6, "switch_think": "/think", "switch_nothink": "/no_think"}),
     ("qwen", r"qwen", {"label": "Qwen 2.5", "cot": "explicit"}),
@@ -44,6 +49,10 @@ FAMILY_TIPS = {   # one literal line each - the kind of thing a small model can 
     "gemini": "Be direct and structured; prefer short sections with clear headings when the answer is long.",
     "gpt": "Be direct and structured; follow the requested format exactly.",
     "grok": "Be direct and concrete; follow the requested format exactly.",
+    "glm": "Follow the requested format exactly. Reason privately, then give a clear final answer with the result stated explicitly.",
+    "kimi": "Follow the requested format exactly. Reason privately, then give a clear final answer with the result stated explicitly.",
+    "mimo": "Follow the requested format exactly. Reason privately, then give a clear final answer with the result stated explicitly.",
+    "deepseek": "Follow the requested format exactly. Reason privately, then give a clear final answer with the result stated explicitly.",
 }
 
 def is_cloud_url(base_url):

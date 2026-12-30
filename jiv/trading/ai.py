@@ -25,6 +25,7 @@ PROVIDERS = {
     "openrouter": {"label": "OpenRouter", "kind": "openai", "base_url": "https://openrouter.ai/api/v1", "key": True,
                    "default_model": "openrouter/auto"},
     "custom":     {"label": "Custom OpenAI-compatible URL", "kind": "openai", "base_url": "", "key": False, "default_model": ""},
+    "colibri":    {"label": "Colibri (local)", "kind": "openai", "base_url": "", "key": False, "default_model": ""},   # 1.10.0
 }
 LOCAL_KINDS = {"ollama", "lmstudio", "llamacpp", "vllm", "jan", "localai", "custom"}
 
@@ -54,6 +55,11 @@ def spec_for(name, cfg_get, settings):
         else:
             p["base_url"], key = (cfg_get("ollama_url") or "http://localhost:11434").rstrip("/") + "/v1", ""
         p["model"] = models.get("local") or cfg_get("model") or ""
+    elif name == "colibri":
+        from .. import colibri as COLI
+        key = cfg_get("colibri_key") or ""
+        p["base_url"] = COLI.norm_url(cfg_get("colibri_url") or COLI.DEFAULT_URL)
+        p["model"] = models.get("colibri") or (cfg_get("model") if cfg_get("provider") == "colibri" else "") or ""
     else:
         key = keys.get(name, "")
         if name == "custom":
@@ -101,8 +107,14 @@ async def call_model(spec, system, user, timeout=120, transport=None):
     """Raw text from one provider. Raises TechnicalFailure / Refused. Errors are redacted of the key."""
     if not spec.get("base_url"):
         raise TechnicalFailure(f"{spec['label']}: no base URL set")
+    if not spec.get("model") and spec.get("name") == "colibri" and spec.get("base_url"):
+        try:   # Colibri serves one model: use the one it lists
+            ms = await P.list_models(spec["base_url"], spec["_key"], timeout=8)
+            if ms: spec = {**spec, "model": ms[0]}
+        except Exception: pass
     if not spec.get("model"):
         raise TechnicalFailure(f"{spec['label']}: no model chosen")
+    if spec.get("name") == "colibri": timeout = max(timeout, 600)   # Colibri can be slow (disk streaming, model loading)
     if PROVIDERS[spec["name"]]["key"] and not spec.get("_key"):
         raise TechnicalFailure(f"{spec['label']}: no API key saved")
     try:

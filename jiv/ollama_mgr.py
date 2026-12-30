@@ -103,6 +103,11 @@ async def ensure_running(url, wait=25):
     env = dict(os.environ)
     host = url.split("://", 1)[-1].rstrip("/")
     env["OLLAMA_HOST"] = host
+    try:   # 1.10.0: GPU choice from Settings, only for an Ollama server that Jiv starts itself
+        from . import devices as _DV
+        from .config import Config as _Cfg
+        env.update(_DV.apply_env_for_start(_Cfg().data, "ollama"))
+    except Exception: pass
     kw = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env)
     if IS_WIN: kw["creationflags"] = 0x08000000 | 0x00000008  # no window, detached
     else: kw["start_new_session"] = True

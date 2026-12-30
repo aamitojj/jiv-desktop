@@ -3,7 +3,7 @@ import asyncio, json
 import httpx
 from .config import PROVIDERS
 
-LOCAL_PORTS = [("ollama", 11434), ("lmstudio", 1234), ("llamacpp", 8080), ("vllm", 8000),
+LOCAL_PORTS = [("ollama", 11434), ("lmstudio", 1234), ("llamacpp", 8080), ("vllm", 8000), ("colibri", 8000),
                ("jan", 1337), ("localai", 8080), ("custom", 5000), ("custom", 5001)]
 
 def _headers(key):
@@ -36,8 +36,20 @@ async def autodetect():
         except Exception:
             return None
     res = await asyncio.gather(*(probe(n, p) for n, p in LOCAL_PORTS))
+    # 1.10.0: port 8000 is the default for both vLLM and Colibri; Colibri identifies itself (Server: colibri / owned_by colibri)
+    coli = None
+    try:
+        from . import colibri as COLI
+        coli = await COLI.probe("http://127.0.0.1:8000/v1", timeout=1.5)
+    except Exception: coli = None
     for r in res:
-        if r and r["base_url"] not in seen:
+        if not r: continue
+        if r["base_url"].endswith(":8000/v1"):
+            if coli and coli.get("colibri"):
+                if r["provider"] != "colibri": continue
+                r["base_url"] = "http://127.0.0.1:8000/v1"
+            elif r["provider"] == "colibri": continue
+        if r["base_url"] not in seen:
             seen.add(r["base_url"]); found.append(r)
     return found
 

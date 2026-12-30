@@ -328,6 +328,8 @@ async function openSettings() {
   <div class="row"><label>Answer length</label><div class="hstack"><select id="s_len">${[["auto", "Auto"], ["short", "Short"], ["normal", "Normal"], ["detailed", "Detailed"]].map(([k, l]) => `<option value="${k}" ${(c.answer_length || "auto") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
     <button data-openprompts="tuning">${icon("gear")} More: per-model tuning, self-check, long chats</button></div></div>
   <div class="row"><label>Prompts</label><div class="hstack"><button data-openprompts="library">${icon("wand")} Prompt library</button><button data-openprompts="improve">${icon("spark")} Improve a prompt</button><button data-openprompts="compare">${icon("flask")} Compare &amp; A/B</button></div></div>
+  <h3>Colibri</h3>
+  <div id="s_colibri"></div>
   <h3>Adult creative writing (18+)</h3>
   <div id="s_adult"></div>
   <div class="hstack" style="justify-content:flex-end"><button data-close="1">Cancel</button><button class="primary" id="s_save">Save</button></div>`);
@@ -363,6 +365,7 @@ async function openSettings() {
   $("#s_autoall").onchange = () => $("#s_autowarn").classList.toggle("hidden", !$("#s_autoall").checked);
   $("#s_aa").querySelectorAll("[data-rmaa]").forEach(b => b.onclick = () => b.parentNode.remove());
   if (typeof adultSettingsMount === "function") adultSettingsMount();
+  if (typeof colibriSettingsMount === "function") colibriSettingsMount();
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,

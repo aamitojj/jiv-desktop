@@ -7,6 +7,7 @@ from .config import Config, PROVIDERS, SESSION_TOKEN, data_dir
 from .db import DB
 from .agent import Permissions, Runner
 from . import providers as P, tools as T
+from . import colibri as COLI
 from .providers import ProviderError
 from . import hardware as HW, models_catalog as MC, ollama_mgr as OM
 
@@ -18,6 +19,10 @@ learn = Learning(db); runner.learn = learn
 from . import batch as BT
 from . import builder as BD
 batch = BT.BatchManager(db, cfg); runner.batch = batch
+try:
+    from . import devices as _DV
+    COLI.GPU_ENV = _DV.apply_env_for_start(cfg.data, "colibri")   # 1.10.0: saved GPU choice for a Colibri that Jiv starts
+except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
 RUNS = {}
 RUN_CONV = {}   # run id -> {"conv": conversation id}
@@ -68,6 +73,8 @@ async def get_state(): return state()
 async def settings(req: Request):
     d = await req.json()
     if str(d.get("api_key", "")).startswith("••••"): d.pop("api_key")
+    if d.get("provider") == "colibri" and not str(d.get("api_key") or "").strip() and cfg.get("colibri_key"):
+        d["api_key"] = cfg.get("colibri_key")   # 1.10.0: picking Colibri in the provider list keeps its saved key
     for k in [k for k in d if str(k).startswith("trade_")]: d.pop(k)   # trading settings go through /api/trade/settings
     for k in [k for k in d if str(k).startswith("adult_")]: d.pop(k)   # 1.9.0: adult mode changes only through /api/adult/enable (18+ confirmation) and /api/adult/disable
     if d.get("answer_length") not in (None, "auto", "short", "normal", "detailed"): d.pop("answer_length")
@@ -76,6 +83,8 @@ async def settings(req: Request):
     if "context_budget_chars" in d: d["context_budget_chars"] = max(0, min(200000, int(float(d["context_budget_chars"] or 0))))
     if "max_tokens" in d: d["max_tokens"] = max(0, min(32768, int(float(d["max_tokens"] or 0))))
     if "temperature" in d: d["temperature"] = max(0.0, min(2.0, float(d["temperature"])))
+    for k in [k for k in d if str(k).startswith("colibri_")]:   # 1.10.0: Colibri settings change only through /api/colibri/*
+        d.pop(k)
     if "model" in d and not str(d.get("model") or "").strip(): d.pop("model")   # never wipe the model with an empty pick
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
     if "fallback_models" in d:
@@ -1066,7 +1075,9 @@ async def prompts_improve(req: Request):
     text = str(d.get("text") or "").strip()
     if not text: raise HTTPException(400, "empty prompt")
     base, key, model = cfg.get("base_url"), cfg.get("api_key", ""), cfg.get("model")
-    res = await PIMP.pro_improve(text, base=base, key=key, model=model, timeout=float(cfg.get("prompt_improve_timeout", 25) or 25) + 10, task=d.get("task") or None)
+    _to = float(cfg.get("prompt_improve_timeout", 25) or 25) + 10
+    if COLI.is_colibri_url(base, cfg): _to = max(_to, min(COLI.chat_timeout(cfg, base), _to * 6))
+    res = await PIMP.pro_improve(text, base=base, key=key, model=model, timeout=_to, task=d.get("task") or None)
     db.audit("Prompts", "pro_improve", {"status": res["status"], "original": text[:200]}, "ok")
     return res
 
@@ -1080,7 +1091,7 @@ async def _run_prompt(prompt, system="", task=None):
     msgs = PK.shape_messages(prof, msgs)
     text = ""
     try:
-        async for kind, val in P.stream_chat(base, key, model, msgs, tune["temperature"], None, timeout=90, extra={"top_p": tune.get("top_p")}):
+        async for kind, val in P.stream_chat(base, key, model, msgs, tune["temperature"], None, timeout=max(90, COLI.chat_timeout(cfg, base)) if COLI.is_colibri_url(base, cfg) else 90, extra={"top_p": tune.get("top_p")}):
             if kind == "text": text += val
     except Exception as e: return text, f"{type(e).__name__}: {str(e)[:160]}"
     from .agent import strip_think
@@ -1208,7 +1219,7 @@ async def adult_refine(req: Request):
     out = AD.refine_offline(rough, d.get("setup"))
     status = "offline"
     if model:
-        raw, err = await PIMP.collect_chat(base, key, model, [{"role": "system", "content": AD.REFINE_SYSTEM}, {"role": "user", "content": rough[:1500]}], 0.7, 60)
+        raw, err = await PIMP.collect_chat(base, key, model, [{"role": "system", "content": AD.REFINE_SYSTEM}, {"role": "user", "content": rough[:1500]}], 0.7, 300 if COLI.is_colibri_url(base, cfg) else 60)
         from .agent import looks_like_refusal, strip_think
         raw = strip_think(raw).strip()
         if err: status = "offline"
@@ -1228,3 +1239,181 @@ async def adult_models(mem_gb: float = -1):
     else: mem = mem_gb
     prof = PK.family_profile(cfg.get("model") or "", cfg.get("base_url") or "")
     return {**AD.recommend_models(mem), "tips": AD.model_tips(prof["family"]), "current": cfg.get("model"), "family": prof["family"]}
+
+
+# ---------------------------------------------------------------- 1.10.0 Colibri
+def _coli_key(d=None):
+    k = str((d or {}).get("key") or "")
+    if not k or k.startswith("••••"): k = cfg.get("colibri_key") or ""
+    return k
+
+@app.get("/api/colibri/status")
+async def colibri_status(model: str = ""):
+    """Detect a running Colibri, hardware heads-up for this machine, install state. Read-only; never starts or downloads anything."""
+    url = cfg.get("colibri_url") or COLI.DEFAULT_URL
+    det = await COLI.detect(url, cfg.get("colibri_key") or "")
+    hw = await asyncio.to_thread(COLI.hardware_check, None, model or (cfg.get("model") if cfg.get("provider") == "colibri" else "") or "")
+    from . import devices as DV
+    hw["gpu_list"] = await asyncio.to_thread(DV.list_gpus)
+    plan = await asyncio.to_thread(COLI.start_plan)
+    return {"configured_url": COLI.norm_url(url), "key_set": bool(cfg.get("colibri_key")), "detect": det,
+            "active": cfg.get("provider") == "colibri", "hardware": hw, "hide_heads_up": bool(cfg.get("colibri_hide_heads_up")),
+            "start": {k: plan[k] for k in ("installed", "can_start", "why")}, "start_status": COLI.start_status(),
+            "guide": COLI.GUIDE, "timeout": cfg.get("colibri_timeout", 900), "fallback": bool(cfg.get("colibri_fallback", True))}
+
+@app.post("/api/colibri/detect")
+async def colibri_detect(req: Request):
+    d = await req.json()
+    return await COLI.detect(str(d.get("url") or cfg.get("colibri_url") or ""), _coli_key(d))
+
+@app.post("/api/colibri/test")
+async def colibri_test(req: Request):
+    """Probe + model list + one tiny chat, with Colibri's generous timeout."""
+    d = await req.json()
+    url = COLI.norm_url(str(d.get("url") or cfg.get("colibri_url") or "")); key = _coli_key(d)
+    pr = await COLI.probe(url, key, timeout=5)
+    out = {"probe": pr, "ok": False, "models": pr.get("models") or []}
+    if not pr["colibri"]:
+        out["error"] = pr["detail"] or "No Colibri found at this address."; return out
+    if pr["state"] == "needs_key":
+        out["error"] = pr["detail"]; return out
+    model = str(d.get("model") or "") or (pr["models"][0] if pr["models"] else "")
+    if pr["state"] == "loading":
+        out["loading"] = True; out["error"] = "Colibri is running but the model is still loading. Try again in a moment."; return out
+    if not model:
+        out["error"] = "Colibri is running but lists no chat model."; return out
+    t0 = _time.time(); txt = ""
+    try:
+        async for kind, val in P.stream_chat(url, key, model, [{"role": "user", "content": "Reply with just: OK"}], 0, None,
+                                             timeout=COLI.chat_timeout(cfg, url)):
+            if kind == "text": txt += val
+        out.update(ok=True, model=model, reply=txt.strip()[:200], seconds=round(_time.time() - t0, 1))
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+    return out
+
+@app.post("/api/colibri/use")
+async def colibri_use(req: Request):
+    """Make Colibri the chat provider (main chat, prompt tools and adult studio all use the selected provider)."""
+    d = await req.json()
+    url = COLI.norm_url(str(d.get("url") or cfg.get("colibri_url") or ""))
+    key = _coli_key(d)
+    model = str(d.get("model") or "").strip()
+    if not model:
+        pr = await COLI.probe(url, key, timeout=5)
+        model = pr["models"][0] if pr.get("models") else ""
+    up = {"provider": "colibri", "base_url": url, "api_key": key, "colibri_url": url, "colibri_key": key}
+    if model: up["model"] = model
+    cfg.update(up)
+    return {"ok": True, "config": cfg.public()}
+
+@app.post("/api/colibri/settings")
+async def colibri_settings(req: Request):
+    d = await req.json(); up = {}
+    if "url" in d: up["colibri_url"] = COLI.norm_url(str(d.get("url") or ""))
+    if "key" in d and not str(d.get("key") or "").startswith("••••"): up["colibri_key"] = str(d.get("key") or "")
+    if "timeout" in d:
+        try: up["colibri_timeout"] = max(60, min(3600, int(float(d["timeout"] or 900))))
+        except Exception: pass
+    if "fallback" in d: up["colibri_fallback"] = bool(d["fallback"])
+    if "hide_heads_up" in d: up["colibri_hide_heads_up"] = bool(d["hide_heads_up"])
+    if up.get("colibri_key") is not None and cfg.get("provider") == "colibri" and "colibri_key" in up: up["api_key"] = up["colibri_key"]
+    cfg.update(up)
+    if cfg.get("provider") == "colibri" and "colibri_url" in up: cfg.update({"base_url": up["colibri_url"]})
+    return {"ok": True, "config": cfg.public()}
+
+@app.post("/api/colibri/hardware")
+async def colibri_hardware(req: Request):
+    d = await req.json()
+    return await asyncio.to_thread(COLI.hardware_check, None, str(d.get("model") or ""))
+
+@app.post("/api/colibri/start")
+async def colibri_start():
+    """Only runs when the user presses Start Colibri. Repeats the last launch / starts the configured setup; never downloads by itself."""
+    return await asyncio.to_thread(COLI.start)
+
+@app.get("/api/gpu")
+async def gpu_info():
+    """Detected GPUs and the device plan for Colibri, Ollama and llama.cpp (read-only)."""
+    from . import devices as DV
+    gpus = await asyncio.to_thread(DV.list_gpus)
+    mode, devs, ratio = cfg.get("gpu_mode") or "auto", cfg.get("gpu_devices") or [], cfg.get("gpu_ratio") or ""
+    plans = {b: DV.plan(gpus, b, mode, devs or None, ratio or None) for b in ("colibri", "ollama", "llamacpp")}
+    return {"gpus": gpus, "mode": mode, "devices": devs, "ratio": ratio, "plans": plans,
+            "note": "Device choices apply to a Colibri or Ollama server that Jiv starts itself. A server that is already running keeps its devices until it is restarted."}
+
+@app.post("/api/gpu/settings")
+async def gpu_settings(req: Request):
+    from . import devices as DV
+    d = await req.json(); up = {}
+    if d.get("mode") in ("auto", "single", "split"): up["gpu_mode"] = d["mode"]
+    if isinstance(d.get("devices"), list): up["gpu_devices"] = [int(x) for x in d["devices"] if str(x).isdigit()][:8]
+    if "ratio" in d:
+        r = str(d.get("ratio") or "").strip()
+        up["gpu_ratio"] = r if re.fullmatch(r"\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)+", r) else ""
+    cfg.update(up)
+    COLI.GPU_ENV = DV.apply_env_for_start(cfg.data, "colibri")
+    return await gpu_info()
+
+_bench = {"running": False}
+
+@app.post("/api/gpu/benchmark")
+async def gpu_benchmark(req: Request):
+    """Compare single GPU vs split by restarting Colibri for each choice and timing a short generation.
+    Only when the user presses the button. Needs Colibri installed with a previous launch; restarts Colibri."""
+    from . import devices as DV
+    d = await req.json()
+    if _bench["running"]: return {"ok": False, "error": "A benchmark is already running."}
+    plan0 = await asyncio.to_thread(COLI.start_plan)
+    if not plan0["can_start"]: return {"ok": False, "error": plan0["why"]}
+    gpus = await asyncio.to_thread(DV.list_gpus)
+    url = COLI.norm_url(cfg.get("colibri_url") or COLI.DEFAULT_URL); key = cfg.get("colibri_key") or ""
+    exe = plan0["exe"]
+    async def stop():
+        try:
+            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            await asyncio.to_thread(subprocess.run, [exe, "stop"], capture_output=True, timeout=60, **kw)
+        except Exception: pass
+    async def one(mode):
+        p = DV.plan(gpus, "colibri", mode, None, None)
+        await stop(); await asyncio.sleep(2)
+        COLI.GPU_ENV = dict(p["env"])
+        st = await asyncio.to_thread(COLI.start)
+        if not st.get("ok"): return {"mode": mode, "ok": False, "error": st.get("why") or st.get("error"), "plan": p["summary"]}
+        ready = None
+        for _ in range(180):
+            await asyncio.sleep(2)
+            pr = await COLI.probe(url, key, timeout=3)
+            if pr["state"] == "ready" and pr["models"]: ready = pr; break
+            if pr["state"] == "needs_key": return {"mode": mode, "ok": False, "error": "Colibri needs its API key.", "plan": p["summary"]}
+        if not ready: return {"mode": mode, "ok": False, "error": "Colibri did not become ready within 6 minutes.", "plan": p["summary"]}
+        model = ready["models"][0]; n = 0; t0 = _time.time(); t_first = None
+        try:
+            async for kind, val in P.stream_chat(url, key, model, [{"role": "user", "content": "Count from 1 to 60, separated by spaces."}], 0, None,
+                                                 timeout=COLI.chat_timeout(cfg, url), extra={"max_tokens": 160}):
+                if kind == "text":
+                    if t_first is None: t_first = _time.time()
+                    n += max(1, round(len(val) / 4))
+                elif kind == "usage": pass
+        except Exception as e:
+            return {"mode": mode, "ok": False, "error": f"{type(e).__name__}: {str(e)[:200]}", "plan": p["summary"]}
+        gen = max(0.05, _time.time() - (t_first or t0))
+        return {"mode": mode, "ok": True, "plan": p["summary"], "env": p["env"], "model": model, "tokens_est": n,
+                "first_token_s": round((t_first or t0) - t0, 2), "tokens_per_s": round(n / gen, 2)}
+    _bench["running"] = True
+    try:
+        res = [await one("single"), await one("split")]
+    finally:
+        _bench["running"] = False
+        COLI.GPU_ENV = DV.apply_env_for_start(cfg.data, "colibri")
+        await stop(); await asyncio.sleep(2)
+        await asyncio.to_thread(COLI.start)   # leave Colibri running with the saved GPU choice
+    ok = [r for r in res if r.get("ok")]
+    verdict = ""
+    if len(ok) == 2:
+        a, b = res
+        if a["plan"] == b["plan"]: verdict = "Both runs used the same devices (" + a["plan"] + "), so there is nothing to compare on this machine."
+        else:
+            diff = (b["tokens_per_s"] - a["tokens_per_s"]) / max(a["tokens_per_s"], 0.01) * 100
+            verdict = f"Split is {abs(diff):.0f}% {'faster' if diff > 0 else 'slower'} than the single GPU in this short run. Token counts are estimated from text length."
+    return {"ok": True, "results": res, "verdict": verdict, "note": "Colibri was restarted for each run and then restarted again with your saved GPU choice."}
