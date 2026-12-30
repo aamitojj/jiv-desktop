@@ -498,3 +498,11 @@ input[type=range]{accent-color:var(--accent);border:0;padding:0;background:none}
 .cb-h{margin:14px 0 6px;font-family:var(--f-head);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
 .cb-plan{border-left:2px solid var(--accent-deep);padding:3px 10px;margin:5px 0;font-size:13px}.cb-plan code{color:var(--accent2)}
 .cb-gpus td,.cb-gpus th{font-size:12.5px}
+/* 1.11.0 */
+.sm-refusal, .sm-plan, .sm-helper, .sm-cmd { border: 1px solid #7a1f1f; background: rgba(60, 8, 8, .35); padding: 10px 12px; margin: 8px 0; }
+.sm-refusal h4, .sm-plan h4, .sm-helper h3 { color: #ff5a5a; margin: 0 0 6px; letter-spacing: .06em; }
+.sm-harmless { color: #ffb3b3; margin-top: 6px; }
+.sm-side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.sm-side textarea, .sm-note, #smCmdReq { width: 100%; background: #140404; color: #ffd6d6; border: 1px solid #7a1f1f; }
+.sm-danger { color: #ff4040; }
+.sm-clarify { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; }

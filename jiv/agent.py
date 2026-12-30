@@ -9,6 +9,9 @@ from . import english as EN
 from . import prompt_improve as PI
 from . import promptkit as PK
 from . import adult as AD
+from . import fastpath as FP
+from . import intent as INT
+from . import refusal_ux as RU
 import httpx
 from urllib.parse import urlparse
 
@@ -89,10 +92,14 @@ def parse_tool_calls(text, known):
     return clean.strip(), calls
 
 # ---------------- permissions ----------------
+PARALLEL_SAFE = {"read_file", "list_dir", "web_search", "web_fetch", "web_summarize", "system_info", "read_clipboard", "grammar_check", "recall", "list_agents"}
+
 class Permissions:
     def __init__(self, cfg, db):
         self.cfg, self.db, self.pending = cfg, db, {}
-    def auto(self, name):
+    def auto(self, name, args=None):
+        if name == "run_shell" and INT.is_destructive(str((args or {}).get("command") or "")):
+            return False   # 1.11.0: destructive commands always need the permission card
         if self.cfg.get("auto_approve_all"): return True   # Settings → "Auto-approve all actions" (off by default)
         aa = self.cfg.get("always_allow") or []
         if name in aa or (name == "run_skill" and "run_code" in aa): return True
@@ -419,6 +426,8 @@ class Runner:
         self.turn = {}       # cid -> {"fails": n, "ok_code": {...}} for the current run
         self.stories = None  # set by the server (adult.StoryStore) - 1.9.0
         self.summaries = {}  # (cid, n_old_messages) -> summary text (1.9.0 rolling summary cache)
+        self._prompt_cache = {}   # 1.11.0
+        self.prompt_cache_hits = 0
 
     def adult_context(self, cid, query):
         """1.9.0: (story setup or None, adult-mode creative context?). Adult mode only does anything when it was switched on (18+ confirmed)."""
@@ -430,6 +439,41 @@ class Runner:
         return story, any(is_adult_topic(t) for t in recent)
 
     def system_prompt(self, agent, allowed, fallback, query="", think=False, clarify=False, cid=None):
+        """1.11.0: the prompt is cached per model and settings until the date, agent, memory or learning data changes."""
+        key = None
+        try:
+            key = self._prompt_key(agent, allowed, fallback, query, think, clarify, cid)
+            hit = self._prompt_cache.get(key)
+            if hit is not None:
+                self.prompt_cache_hits += 1
+                p, self.last_memories, self.last_prompt_info = hit
+                self.last_memories = list(self.last_memories)
+                return p
+        except Exception:
+            key = None
+        p = self._system_prompt(agent, allowed, fallback, query, think, clarify, cid)
+        if key is not None:
+            if len(self._prompt_cache) > 64: self._prompt_cache.clear()
+            self._prompt_cache[key] = (p, list(getattr(self, "last_memories", []) or []), dict(getattr(self, "last_prompt_info", {}) or {}))
+        return p
+
+    def _prompt_key(self, agent, allowed, fallback, query, think, clarify, cid):
+        c = self.cfg
+        cfgk = tuple(sorted((k, json.dumps(v, sort_keys=True, default=str)) for k, v in c.data.items()
+                            if k in ("user_name", "custom_system_prompt", "pk_enabled", "think_mode", "answer_length", "adult_mode", "base_url", "model", "provider"))) \
+            if hasattr(c, "data") else repr(sorted((k, str(v)) for k, v in dict(c).items()))
+        learn_v = None
+        if self.learn:
+            try: learn_v = tuple(self.learn.db.q("SELECT (SELECT COUNT(*) FROM memories), (SELECT MAX(id) FROM memories), (SELECT COUNT(*) FROM skills)")[0].values())
+            except Exception: learn_v = None
+        story = self.stories.get(cid) if (self.stories and cid) else None
+        recent = tuple(m["content"] for m in self.db.msgs(cid)[-6:]) if cid else ()
+        st = self.turn.get(cid) or {}
+        return (time.strftime("%Y-%m-%d"), json.dumps(agent, sort_keys=True, default=str), tuple(allowed or []), bool(fallback), query, bool(think), bool(clarify),
+                cid, cfgk, learn_v, json.dumps(story, sort_keys=True, default=str), recent, json.dumps({k: st.get(k) for k in ("task", "plan", "length")}, default=str),
+                tuple(sorted(a["name"] for a in self.db.agents())))
+
+    def _system_prompt(self, agent, allowed, fallback, query="", think=False, clarify=False, cid=None):
         p = agent["persona"].replace("{name}", agent["name"])
         p += f"\n\nYour name is {agent['name']}. Today is {time.strftime('%A %d %B %Y')}. OS: {T.platform.platform()}."
         if self.cfg.get("user_name"): p += f" The user's name is {self.cfg.get('user_name')}."
@@ -521,8 +565,11 @@ class Runner:
                     out.append({"role": "assistant", "content": ((m["content"] or "") + "\n" + blocks).strip()})
                 else: out.append({"role": "assistant", "content": strip_think(m["content"]) or m["content"]})
             elif m["role"] == "tool":
-                if fallback: out.append({"role": "user", "content": f"[Tool result: {m['meta'].get('name')}]\n{m['content']}"})
-                else: out.append({"role": "tool", "tool_call_id": m["meta"].get("tool_call_id"), "content": m["content"]})
+                content_t = m["content"] or ""
+                if i < last_user and len(content_t) > 1200:   # 1.11.0: older tool output is trimmed; the latest turn stays complete
+                    content_t = content_t[:1200] + "\n… (older tool output trimmed)"
+                if fallback: out.append({"role": "user", "content": f"[Tool result: {m['meta'].get('name')}]\n{content_t}"})
+                else: out.append({"role": "tool", "tool_call_id": m["meta"].get("tool_call_id"), "content": content_t})
         return out
 
     def conn(self, agent):
@@ -570,6 +617,10 @@ class Runner:
                 await emit({"type": "text", "delta": blk["reply"], "depth": 0})
                 await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
                 return blk["reply"]
+        # 1.11.0: learned phrasings, local fast path, and fuzzy / Hinglish command understanding (no model call)
+        if depth == 0 and last_user is not None and not (last_user["meta"] or {}).get("attachments") and not story and not adult_ctx:
+            smart = await self.smart_turn(agent, cid, query, last_user, emit)
+            if smart is not None: return smart
         # 1.5.4: one bounded prompt-improve step (original stays in the DB / chat)
         if depth == 0 and last_user is not None and not story and not adult_ctx:
             await self.maybe_improve_prompt(agent, cid, query, last_user, base, key, model, emit)
@@ -627,7 +678,7 @@ class Runner:
                 async for kind, val in stream_chat(base, key, model, msgs, tune["temperature"],
                                                    T.schemas(allowed, small) if native and not no_tools else None,
                                                    timeout=COLI.chat_timeout(self.cfg, base),
-                                                   extra={"top_p": tune.get("top_p"), "max_tokens": mt or None}):
+                                                   extra=self._speed_extra(base, model, msgs, {"top_p": tune.get("top_p"), "max_tokens": mt or None})):
                     if coli_watch is not None: coli_watch.cancel(); coli_watch = None
                     if kind == "text":
                         if t_first is None: t_first = time.time()
@@ -697,7 +748,7 @@ class Runner:
                     prob = None
                 elif refused:
                     # capability refusals only; when refusal_guard is off, show as-is (do not reclassify as format/short)
-                    prob = "refusal" if guard else None
+                    prob = None   # 1.11.0: no automatic retry of any refusal; the refusal is shown with user-initiated options
                 else:
                     prob = answer_problem(query, text) if depth == 0 else None
                 if prob == "empty" and depth > 0: prob = None
@@ -723,6 +774,16 @@ class Runner:
                     if vmeta: extra_meta["verified"] = vmeta
             meta = {"tool_calls": parsed, "agent": agent["name"]} if parsed else {"agent": agent["name"]}
             meta.update(extra_meta)
+            refusal_info = None
+            if not parsed and depth == 0 and text and not extra_meta.get("adult_guard") and (looks_like_refusal(strip_think(text)) or RU.is_refusal(strip_think(text))):
+                hard = is_hard_limit(query)
+                refusal_info = {"query": query[:2000], "model": model, "hard_limit": hard,
+                                "explanation": RU.explain(query, strip_think(text), hard, is_adult_topic(query)),
+                                "harmless": (not hard) and RU.harmless(query), "options": RU.options(query, hard)}
+                if refusal_info["harmless"]:
+                    refusal_info["suggestion"] = ("This looks like a harmless task on your own computer. A more capable model, or a local model, may handle it; "
+                                                  "or ask Jiv for the command with the Command helper.")
+                meta["refusal"] = refusal_info
             if not parsed and depth == 0:
                 meta["tuned"] = {"task": task, "family": prof["family"], "temperature": tune.get("temperature"), "top_p": tune.get("top_p"), "plan": bool((self.turn.get(cid) or {}).get("plan"))}
                 if compaction and compaction.get("compacted"): meta["context"] = {k: compaction[k] for k in ("summarised", "kept", "before", "after")}
@@ -737,6 +798,9 @@ class Runner:
                     meta["english_polish"] = [{"rule": c["rule"], "before": c["before"], "after": c["after"]} for c in pch[:20]]
                     await emit({"type": "replace_text", "text": text, "depth": depth})
             mid = self.db.add_msg(cid, "assistant", text, meta)
+            if refusal_info:
+                self.db.audit(agent["name"], "refusal", {"model": model, "query": query[:200]}, "shown")
+                await emit({"type": "refusal_options", "id": mid, "conv_id": cid, **refusal_info})
             if stats: await emit({"type": "stats", "depth": depth, **stats})
             if not parsed:
                 if depth == 0:
@@ -752,6 +816,13 @@ class Runner:
                                     "name": suggest_skill_name(query), "description": query[:160]})
                 return text
             final = text
+            if (len(parsed) > 1 and self.cfg.get("parallel_tools", True)
+                    and all(c["name"] in PARALLEL_SAFE and self.perms.auto(c["name"], c["arguments"]) for c in parsed)):
+                await emit({"type": "notice", "text": f"Running {len(parsed)} independent read-only steps together."})
+                results = await asyncio.gather(*(self.call_tool(agent, {**c, "_cid": cid}, emit, depth) for c in parsed))
+                for c, res in zip(parsed, results):
+                    self.db.add_msg(cid, "tool", res, {"tool_call_id": c["id"], "name": c["name"]})
+                continue
             for c in parsed:
                 res = await self.call_tool(agent, {**c, "_cid": cid}, emit, depth)
                 self.db.add_msg(cid, "tool", res, {"tool_call_id": c["id"], "name": c["name"]})
@@ -925,7 +996,7 @@ class Runner:
         if name not in T.all_tool_names() or not ("*" in allowed or name in allowed or name in ("list_agents", "remember", "recall", "forget")):
             res = f"Error: tool '{name}' is not available to this agent."
             await emit({"type": "tool_result", "id": c["id"], "status": "error", "result": res}); return res
-        if self.perms.auto(name): decision = "auto"
+        if self.perms.auto(name, args): decision = "auto"
         else:
             ok = await self.perms.ask(emit, agent, name, args)
             decision = "allowed" if ok else "denied"
@@ -1040,3 +1111,131 @@ class Runner:
         res = await self.run(target, conv["id"], sub_emit, depth + 1)
         await emit({"type": "agents_changed"})
         return f"{target['name']} replied:\n{res}"
+
+
+# ---------------- Jiv 1.11.0: speed helpers and command understanding ----------------
+Runner._speed_extra = None
+
+def _speed_extra(self, base, model, msgs, extra):
+    """keep_alive for Ollama, and a smaller num_ctx for small local models when the prompt clearly fits."""
+    extra = dict(extra or {})
+    if not (FP.is_ollama(base) or self.cfg.get("provider") == "ollama"): return extra
+    ka = self.cfg.get("ollama_keep_alive", "30m")
+    if ka: extra["keep_alive"] = ka
+    if self.cfg.get("small_num_ctx", True):
+        chars = sum(len(str(m.get("content") or "")) for m in msgs)
+        n = FP.safe_num_ctx(model, chars, int(self.cfg.get("num_ctx", 0) or 0))
+        if n: extra["options"] = {**(extra.get("options") or {}), "num_ctx": n}
+    return extra
+Runner._speed_extra = _speed_extra
+
+async def _say(self, agent, cid, emit, text, meta=None, events=()):
+    await emit({"type": "step", "agent": agent["name"], "depth": 0})
+    for ev in events: await emit(ev)
+    await emit({"type": "text", "delta": text, "depth": 0})
+    mid = self.db.add_msg(cid, "assistant", text, {"agent": agent["name"], **(meta or {})})
+    await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
+    return text
+
+def _aliases(self):
+    a = self.cfg.get("command_aliases") or {}
+    return dict(a) if isinstance(a, dict) else {}
+
+async def smart_turn(self, agent, cid, query, last_user, emit):
+    """Returns the reply text when this turn was handled without the model, else None."""
+    q = (query or "").strip()
+    # 1) the user teaches a phrasing
+    corr = INT.parse_correction(q)
+    if corr:
+        al = self._aliases(); al[corr[0].lower()] = corr[1]
+        self.cfg.update({"command_aliases": al})
+        if self.learn:
+            try: self.learn.add(f"When the user says '{corr[0]}', they mean '{corr[1]}'.", "pref", "alias")
+            except Exception: pass
+        self.db.audit(agent["name"], "alias", {"phrase": corr[0], "means": corr[1]}, "saved")
+        return await self._say(agent, cid, emit, f"Got it. From now on, when you say “{corr[0]}”, I'll take it to mean “{corr[1]}”.", {"alias": corr})
+    # 2) the user answers a clarifying question
+    prev = [m for m in self.db.msgs(cid) if m["role"] == "assistant"]
+    pend = (prev[-1]["meta"].get("clarify_intent") if prev else None)
+    if pend and len(q) < 60:
+        pick = None
+        mm = re.fullmatch(r"\s*(?:option\s*)?(\d)\s*[.)]?\s*", q.lower())
+        if mm and 1 <= int(mm.group(1)) <= len(pend["options"]): pick = pend["options"][int(mm.group(1)) - 1]
+        else:
+            for o in pend["options"]:
+                if q.lower().strip(" .!") == o["label"].lower() or (len(q) > 3 and q.lower() in o["label"].lower()): pick = o; break
+        if pick:
+            return await self.run_intent_steps(agent, cid, [pick], emit, plan=False)
+    # 3) fast path (not when the user asked for a check / plan / length with an inline flag)
+    if self.cfg.get("fast_path", True) and not ((self.turn.get(cid) or {}).get("flags") or {}):
+        fa = FP.answer(q, name=self.cfg.get("user_name") or "")
+        if fa:
+            return await self._say(agent, cid, emit, fa[0], {"fast_path": fa[1]})
+    # 4) command understanding
+    if not self.cfg.get("command_understanding", True): return None
+    r = INT.detect(q, self._aliases())
+    if r.get("rewrite"):
+        self.turn.setdefault(cid, {})["answer_query"] = r["rewrite"]
+        return None
+    if r["kind"] == "ambiguous":
+        lines = [r["question"], ""] + [f"{i}. {o['label']}" for i, o in enumerate(r["options"], 1)] + ["", "Reply with a number, or tell me in your own words."]
+        return await self._say(agent, cid, emit, "\n".join(lines), {"clarify_intent": {"options": r["options"], "question": r["question"]}},
+                               [{"type": "clarify_options", "question": r["question"], "options": [o["label"] for o in r["options"]]}])
+    if r["kind"] in ("command", "plan") and r.get("steps"):
+        allowed = agent["tools"] or []
+        if not all("*" in allowed or s["tool"] in allowed or s["tool"] in ("remember", "recall") for s in r["steps"]): return None
+        return await self.run_intent_steps(agent, cid, r["steps"], emit, plan=r["kind"] == "plan", alias=r.get("alias"))
+    return None
+
+READ_ONLY_ALT = {"list_dir": ("run_shell",), "read_file": (), "system_info": ()}
+
+def _fix_args(name, args, err):
+    """Small repairs for common argument mistakes."""
+    a = dict(args)
+    if name in ("list_dir", "read_file") and "path" in a:
+        p = str(a["path"]).strip().strip('"\'')
+        if p != a["path"]: a["path"] = p; return a
+        if p.startswith("~"):
+            import os
+            a["path"] = os.path.expanduser(p); return a
+    return None
+
+async def run_intent_steps(self, agent, cid, steps, emit, plan=False, alias=None):
+    await emit({"type": "step", "agent": agent["name"], "depth": 0})
+    if plan or len(steps) > 1:
+        await emit({"type": "plan", "steps": [{"n": i, "label": s["label"], "tool": s["tool"], "args": s["args"]} for i, s in enumerate(steps, 1)]})
+    outs, oks = [], []
+    for i, s in enumerate(steps, 1):
+        name, args = s["tool"], dict(s["args"])
+        res = await self.call_tool(agent, {"id": "intent_" + uuid.uuid4().hex[:8], "name": name, "arguments": args, "_cid": cid}, emit, 0)
+        note = ""
+        if str(res).startswith("Error"):
+            fixed = _fix_args(name, args, res)
+            if fixed:
+                note = " (fixed the arguments and tried again)"
+                res = await self.call_tool(agent, {"id": "intent_" + uuid.uuid4().hex[:8], "name": name, "arguments": fixed, "_cid": cid}, emit, 0)
+            if str(res).startswith("Error") and name == "open_app":
+                alt = {"tool": "run_shell", "args": {"command": ("Start-Process " if INT.IS_WIN else "open -a " if INT.IS_MAC else "") + str(args.get("target", ""))}}
+                if INT.OS_NAME == "linux": alt["args"]["command"] = f"{args.get('target', '')} >/dev/null 2>&1 &"
+                note = " (tried the shell instead)"
+                res = await self.call_tool(agent, {"id": "intent_" + uuid.uuid4().hex[:8], "name": "run_shell", "arguments": alt["args"], "_cid": cid}, emit, 0)
+        ok = not (str(res).startswith("Error") or "DENIED" in str(res))
+        # verify: a written/opened result is checked where cheap
+        if ok and name == "list_dir" and not str(res).strip(): ok = False
+        oks.append(ok)
+        outs.append(f"**{i}. {s['label']}**{note} — {'done' if ok else 'not done'}\n\n```\n{str(res)[:2500]}\n```")
+    head = "Here's the plan I followed:" if (plan or len(steps) > 1) else ""
+    if alias: head = (head + "\n" if head else "") + f"(Using your saved phrasing: this means “{alias}”.)"
+    summary = f"\n\n{sum(oks)} of {len(steps)} step{'s' if len(steps) != 1 else ''} finished." if len(steps) > 1 else ""
+    if steps and steps[0]["tool"] == "remember" and "Reminder" in str(steps[0]["args"].get("note", "")):
+        summary += "\n\nNote: Jiv can't send notifications at a set time yet, so I saved this as a memory note."
+    text = ((head + "\n\n") if head else "") + "\n\n".join(outs) + summary
+    mid = self.db.add_msg(cid, "assistant", text, {"agent": agent["name"], "intent": {"steps": steps, "ok": oks}})
+    await emit({"type": "text", "delta": text, "depth": 0})
+    await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
+    return text
+
+Runner._say = _say
+Runner._aliases = _aliases
+Runner.smart_turn = smart_turn
+Runner.run_intent_steps = run_intent_steps

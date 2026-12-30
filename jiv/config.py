@@ -43,6 +43,13 @@ DEFAULTS = {
     "colibri_hide_heads_up": False,
     "gpu_mode": "auto",           # 1.10.0: auto | single | split
     "gpu_devices": [],            # 1.10.0: manual device ids (empty = automatic)
+    "fast_path": True,            # 1.11.0: answer greetings, thanks, arithmetic and date/time locally, without a model call
+    "command_understanding": True, # 1.11.0: fuzzy / Hinglish command layer, clarifying questions and plans
+    "parallel_tools": True,       # 1.11.0: run independent read-only tool calls together
+    "ollama_keep_alive": "30m",    # 1.11.0: keep Ollama models loaded between messages
+    "preload_model": True,        # 1.11.0: load the selected Ollama model at startup
+    "small_num_ctx": True,        # 1.11.0: smaller num_ctx for small local models when the prompt clearly fits
+    "command_aliases": {},        # 1.11.0: phrases the user taught ("when I say X I mean Y")
     "gpu_ratio": "",              # 1.10.0: llama.cpp --tensor-split, e.g. "3,1"  # 1.10.0: "don't show again" for the hardware heads-up     # 1.10.0: a technical failure of the selected model may fall back to a running Colibri (never on a refusal)
     "prompt_improve": True,     # 1.5.4: clarify rough wording once before answering (original stays in chat)
     "prompt_improve_timeout": 25,  # 1.5.4: seconds for the improve call; on timeout answer the original

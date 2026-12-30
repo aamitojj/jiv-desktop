@@ -210,12 +210,12 @@ check("creative request: high temperature", SEEN[0]["temp"] >= 0.85, SEEN[0]["te
 out, evs, cid = turn("/short what is the capital of France", ["Paris."])
 check("inline /short: directive in the system prompt, flag stripped from what the model sees, original kept in the chat",
       "brief" in SEEN[0]["sys"] and SEEN[0]["msgs"][-1]["content"] == "what is the capital of France" and dbx.msgs(cid)[0]["content"].startswith("/short"), SEEN[0]["msgs"][-1])
-out, evs, cid = turn("hello", ["hi"], model="gemma3:4b")
+out, evs, cid = turn("tell me a fact", ["hi"], model="gemma3:4b")
 check("Gemma: no system role reaches the server", SEEN[0]["msgs"][0]["role"] == "user" and "Jiv" in SEEN[0]["msgs"][0]["content"])
-out, evs, cid = turn("hello", ["hi"], model="o3-mini", base_url="https://api.openai.com/v1")
+out, evs, cid = turn("tell me a fact", ["hi"], model="o3-mini", base_url="https://api.openai.com/v1")
 check("OpenAI reasoning model: temperature omitted", SEEN[0]["temp"] is None and "top_p" not in {k: v for k, v in SEEN[0]["extra"].items() if v is not None}, SEEN[0])
 cfg["base_url"] = "http://127.0.0.1:11434/v1"
-out, evs, cid = turn("hello", ["hi"], model="qwen3:4b")
+out, evs, cid = turn("tell me a fact", ["hi"], model="qwen3:4b")
 check("Qwen3: /no_think soft switch when thinking is not needed", "/no_think" in SEEN[0]["sys"], SEEN[0]["sys"][-300:])
 cfg["model"] = "llama3.2:3b"
 # long chat -> summary
@@ -237,7 +237,7 @@ out, evs, cid = turn("/check what is 7 times 8?", ["7 times 8 is 54, so the answ
 check("/check: corrected answer replaces the wrong one, original kept in meta", "56" in out and dbx.msgs(cid)[-1]["meta"]["verified"]["status"] == "corrected" and "54" in dbx.msgs(cid)[-1]["meta"]["verified"]["original"] and len(SEEN) == 2, (out, SEEN and len(SEEN)))
 out, evs, cid = turn("/check what is 7 times 8?", ["7 times 8 is 56, so the answer is 56 and that is final.", '{"ok": true, "issues": [], "corrected": ""}'])
 check("/check: a correct answer is left alone", "56" in out and dbx.msgs(cid)[-1]["meta"]["verified"]["status"] == "ok")
-out, evs, cid = turn("what is 7 times 8?", ["56 is the answer to that, because 7 times 8 equals 56."])
+out, evs, cid = turn("explain how 7 times 8 is calculated", ["56 is the answer to that, because 7 times 8 equals 56."])
 check("verify off by default: exactly one model call", len(SEEN) == 1)
 out, evs, cid = turn("/check write a short poem about rain", ["Rain falls softly on the roof, a gentle song of grey and green, soft."], verify_mode="off")
 check("/check never applies to creative writing", len(SEEN) == 1 and "verified" not in dbx.msgs(cid)[-1]["meta"])

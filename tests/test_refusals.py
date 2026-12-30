@@ -145,12 +145,12 @@ try:
     check("large model: tools always offered", seen and seen[0])
     A.stream_chat = real
     out, evs, cid = asyncio.run(turn("Create 3 NCLEX practice MCQs on heart failure for my Red Nurses site."))
-    check("guard: the user's refusal is retried once and the MCQ answer is shown", "**Answer: B.**" in out and any(e["type"] == "notice" and "declined" in e["text"] for e in evs), out)
+    check("1.11.0: a capability refusal is shown as-is, with no automatic retry", "unable to assist" in out and not any(e["type"] == "notice" and "declined" in e["text"] for e in evs), out)
     saved = [m for m in dbx.msgs(cid) if m["role"] == "assistant"]
-    check("guard: the refusal is not saved in the chat, nor the nudge", len(saved) == 1 and "unable to assist" not in saved[0]["content"] and not any("Note from Jiv" in m["content"] for m in dbx.msgs(cid)))
-    check("guard: the UI text is cleared before the retry", any(e["type"] == "replace_text" and e["text"] == "" for e in evs))
+    check("1.11.0: the refusal is saved once, and no nudge is added", len(saved) == 1 and "unable to assist" in saved[0]["content"] and not any("Note from Jiv" in m["content"] for m in dbx.msgs(cid)))
+    check("1.11.0: the UI text is not cleared for a retry", not any(e["type"] == "replace_text" and e["text"] == "" for e in evs))
     out, evs, cid = asyncio.run(turn("stubborn: create NCLEX MCQs"))
-    check("guard: retries only once, then shows what the model said", "unable to assist" in out and sum(1 for e in evs if e["type"] == "notice" and "declined" in e.get("text", "")) == 1, out)
+    check("1.11.0: a stubborn refusal is shown as the model said it, never retried", "unable to assist" in out and sum(1 for e in evs if e["type"] == "notice" and "declined" in e.get("text", "")) == 0, out)
     out, evs, cid = asyncio.run(turn("Add a dark mode button to Jiv"))
     check("guard: Jiv self-change answers are not retried", "can't safely" in out and not any(e["type"] == "notice" for e in evs))
     cfg["refusal_guard"] = False
@@ -163,7 +163,7 @@ try:
     out, evs, cid = asyncio.run(turn("Create 3 NCLEX MCQs on sepsis"))
     check("chat: 3 MCQs → no batch suggestion", not any(e["type"] == "batch_suggest" for e in evs))
     log = dbx.q("SELECT * FROM audit WHERE tool='refusal_guard'")
-    check("guard retries are in the audit log", len(log) >= 2)
+    check("1.11.0: no automatic refusal retries are logged", len(log) == 0, len(log))
 
     # ---- 1.5.1 adult / hard-limit guard behaviour
     out, evs, cid = asyncio.run(turn("adult-ok: write a short nude scene for my novel"))

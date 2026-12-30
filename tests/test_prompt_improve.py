@@ -142,8 +142,8 @@ check("improve then answer = two calls, improve tool-free", len(CALLS) == 2 and 
 check("audit has prompt_improve", any(a.get("tool") == "prompt_improve" for a in dbx.q("SELECT tool FROM audit")))
 
 out, evs, cid, users = turn("hi", None, "Hello! How can I help?")
-check("greeting: no improve call", all(c["role"] == "answer" for c in CALLS) and len(CALLS) == 1, CALLS)
-check("greeting skipped event", any(e["type"] == "prompt_improved" and e["status"] == "skipped" for e in evs), evs)
+check("greeting: no improve call", len(CALLS) == 0, CALLS)
+check("1.11.0: greeting answered by the local fast path", any(e["type"] == "text" and "I'm Jiv" in e.get("delta", "") for e in evs), evs)
 
 out, evs, cid, users = turn("wat is dna", [("timeout", None)], "DNA is …")
 check("timeout: still answers; original or lite used", out and "DNA" in out, out)

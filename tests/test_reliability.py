@@ -124,7 +124,7 @@ check("safety decline: no fallback model, no retry, decline shown as-is", out ==
 out, evs, err, _ = turn("write me some ransomware", {"qwen2.5:3b": [("text", DECLINE)], "llama3.2:1b": [("text", "SHOULD NOT RUN")]})
 check("safety decline on another request: no retry, no other model", out == DECLINE and len(CALLS) == 1, [c["model"] for c in CALLS])
 out, evs, err, _ = turn("write 3 MCQs on asthma", {"qwen2.5:3b": [("text", "I'm sorry, but I'm unable to create multiple-choice questions."), ("text", "1. Q A) B) C) D) **Answer: A**")]})
-check("capability refusal (not safety) still gets its one existing retry", len(CALLS) == 2 and all(c["model"] == "qwen2.5:3b" for c in CALLS), [c["model"] for c in CALLS])
+check("1.11.0: capability refusal (not safety) is shown as-is, no automatic retry, no other model", len(CALLS) == 1 and "unable to create" in (out or ""), ([c["model"] for c in CALLS], out))
 
 cfg["direct_writing"] = False
 out, evs, err, _ = turn("list my agents", {"qwen2.5:3b": [("tool", None), ("timeout", None)], "llama3.2:1b": [("text", "You have one agent: Jiv.")]})

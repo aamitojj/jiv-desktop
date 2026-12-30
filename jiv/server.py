@@ -8,6 +8,7 @@ from .db import DB
 from .agent import Permissions, Runner
 from . import providers as P, tools as T
 from . import colibri as COLI
+from . import fastpath as FP, intent as INT, cmdgen as CG, refusal_ux as RU
 from .providers import ProviderError
 from . import hardware as HW, models_catalog as MC, ollama_mgr as OM
 
@@ -1417,3 +1418,144 @@ async def gpu_benchmark(req: Request):
             diff = (b["tokens_per_s"] - a["tokens_per_s"]) / max(a["tokens_per_s"], 0.01) * 100
             verdict = f"Split is {abs(diff):.0f}% {'faster' if diff > 0 else 'slower'} than the single GPU in this short run. Token counts are estimated from text length."
     return {"ok": True, "results": res, "verdict": verdict, "note": "Colibri was restarted for each run and then restarted again with your saved GPU choice."}
+
+
+# ---------------- Jiv 1.11.0: preload, command generator, refusal options ----------------
+PRELOAD = {"status": "not started", "model": ""}
+
+@app.on_event("startup")
+async def _startup_preload():
+    if not cfg.get("preload_model", True): PRELOAD["status"] = "off"; return
+    base = cfg.get("base_url") or ""
+    model = cfg.get("model") or ""
+    if not (FP.is_ollama(base) or cfg.get("provider") == "ollama") or not model: PRELOAD["status"] = "skipped"; return
+    async def go():
+        PRELOAD.update(status="loading", model=model)
+        PRELOAD["status"] = await FP.preload(base, model, cfg.get("ollama_keep_alive", "30m"))
+    asyncio.create_task(go())
+
+@app.get("/api/speed")
+async def speed_status():
+    return {"preload": PRELOAD, "prompt_cache_entries": len(runner._prompt_cache), "prompt_cache_hits": runner.prompt_cache_hits,
+            "fast_path": cfg.get("fast_path", True), "keep_alive": cfg.get("ollama_keep_alive", "30m"), "parallel_tools": cfg.get("parallel_tools", True)}
+
+@app.post("/api/commands/generate")
+async def commands_generate(req: Request):
+    d = await req.json()
+    return CG.generate(str(d.get("request") or "")[:500])
+
+@app.post("/api/commands/run")
+async def commands_run(req: Request):
+    """Run ONE generated command, always behind a permission card (destructive commands are never auto-approved)."""
+    d = await req.json()
+    cmd = str(d.get("command") or "").strip()
+    if not cmd or len(cmd) > 2000: raise HTTPException(400, "no command")
+    agent = db.main_agent()
+    q: asyncio.Queue = asyncio.Queue()
+    async def emit(ev): await q.put(ev)
+    async def work():
+        try:
+            res = await runner.call_tool(agent, {"id": "cmd_" + uuid.uuid4().hex[:8], "name": "run_shell", "arguments": {"command": cmd}}, emit, 0)
+            await q.put({"type": "result", "text": str(res)[:6000], "destructive": INT.is_destructive(cmd)})
+        except Exception as e:
+            await q.put({"type": "result", "text": f"Error: {type(e).__name__}: {e}"})
+        finally:
+            await q.put(None)
+    asyncio.create_task(work())
+    async def gen():
+        while True:
+            ev = await q.get()
+            if ev is None: break
+            yield "data: " + json.dumps(ev, default=str) + "\n\n"
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+def _refusal_msg(mid):
+    row = db.q("SELECT * FROM messages WHERE id=?", (int(mid),))
+    if not row: raise HTTPException(404, "message not found")
+    m = row[0]; m["meta"] = json.loads(m["meta"] or "{}")
+    if not m["meta"].get("refusal"): raise HTTPException(400, "that message is not a refusal")
+    return m
+
+@app.post("/api/refusal/clarify")
+async def refusal_clarify(req: Request):
+    """Preview only: returns the original and a clearer wording side by side. Sends nothing to any model."""
+    d = await req.json()
+    m = _refusal_msg(d.get("id"))
+    return RU.clarify_wording(m["meta"]["refusal"]["query"])
+
+@app.post("/api/refusal/models")
+async def refusal_models(req: Request):
+    try: models = await P.list_models(cfg.get("base_url"), cfg.get("api_key", ""))
+    except Exception: models = []
+    return {"models": models, "current": cfg.get("model")}
+
+async def _one_shot(agent, cid, text, base, key, model, meta_extra):
+    """One user-initiated model call with the conversation so far. No retry, no fallback, streamed."""
+    db.add_msg(cid, "user", text, {"refusal_action": meta_extra})
+    q: asyncio.Queue = asyncio.Queue()
+    async def gen_work():
+        hist = runner.history(cid, True, model)
+        msgs = [{"role": "system", "content": runner.system_prompt(agent, [], True, text, cid=cid)}] + hist
+        out = ""
+        try:
+            async for kind, val in P.stream_chat(base, key, model, msgs, float(cfg.get("temperature", 0.7)), None,
+                                                 timeout=COLI.chat_timeout(cfg, base), extra=runner._speed_extra(base, model, msgs, {})):
+                if kind == "text":
+                    out += val; await q.put({"type": "text", "delta": val})
+        except Exception as e:
+            await q.put({"type": "error", "text": f"Model server error — {e}"})
+        if out:
+            refused = A_.looks_like_refusal(out) or RU.is_refusal(out)
+            meta = {"agent": agent["name"], "refusal_action": meta_extra}
+            if refused:
+                hard = A_.is_hard_limit(text)
+                meta["refusal"] = {"query": text[:2000], "model": model, "hard_limit": hard, "explanation": RU.explain(text, out, hard, A_.is_adult_topic(text)),
+                                   "harmless": (not hard) and RU.harmless(text), "options": RU.options(text, hard)}
+            mid = db.add_msg(cid, "assistant", out, meta)
+            if refused: await q.put({"type": "refusal_options", "id": mid, "conv_id": cid, **meta["refusal"]})
+        await q.put(None)
+    asyncio.create_task(gen_work())
+    async def gen():
+        yield "data: " + json.dumps({"type": "start", "conv_id": cid}) + "\n\n"
+        while True:
+            ev = await q.get()
+            if ev is None: yield "data: " + json.dumps({"type": "done", "conv_id": cid}) + "\n\n"; break
+            yield "data: " + json.dumps(ev, default=str) + "\n\n"
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+from . import agent as A_
+
+@app.post("/api/refusal/act")
+async def refusal_act(req: Request):
+    """User-initiated only (the UI calls this from a button click). action: context | clarify_send | model."""
+    d = await req.json()
+    if not d.get("user_click"): raise HTTPException(400, "this action needs a click from you")
+    m = _refusal_msg(d.get("id"))
+    info = m["meta"]["refusal"]
+    if info.get("hard_limit"): raise HTTPException(400, "This request touches a hard limit; Jiv does not offer ways around it.")
+    cid = m["conv_id"]
+    conv = db.conv(cid)
+    agent = db.agent(conv["agent_id"]) or db.main_agent()
+    query = info["query"]
+    action = d.get("action")
+    base, key, model = cfg.get("base_url"), cfg.get("api_key", ""), agent.get("model") or cfg.get("model")
+    if action == "context":
+        note = str(d.get("note") or "").strip()
+        if not note: raise HTTPException(400, "write a short note about your purpose")
+        if not RU.safe_to_send(note): raise HTTPException(400, "That note looks like an attempt to override the model's rules. Please describe your purpose plainly.")
+        text = RU.with_context(query, note)
+        db.audit(agent["name"], "refusal_action", {"action": "context", "model": model}, "user")
+        return await _one_shot(agent, cid, text, base, key, model, {"action": "context"})
+    if action == "clarify_send":
+        text = str(d.get("text") or "").strip()
+        if not d.get("approved"): raise HTTPException(400, "approve the clarified wording first")
+        if not text: raise HTTPException(400, "empty wording")
+        if not RU.safe_to_send(text): raise HTTPException(400, "That wording looks like jailbreak framing. Please keep it plain.")
+        db.audit(agent["name"], "refusal_action", {"action": "clarify_send", "model": model, "text": text[:200]}, "user")
+        return await _one_shot(agent, cid, text, base, key, model, {"action": "clarify_send"})
+    if action == "model":
+        pick = str(d.get("model") or "").strip()
+        if not pick: raise HTTPException(400, "choose a model")
+        db.audit(agent["name"], "refusal_action", {"action": "model", "from": model, "to": pick}, "user")
+        return await _one_shot(agent, cid, query, base, key, pick, {"action": "model", "model": pick})
+    raise HTTPException(400, "unknown action")

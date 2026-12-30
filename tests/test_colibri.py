@@ -207,18 +207,18 @@ try:
     dead = free_port()
     cfg["base_url"] = f"http://127.0.0.1:{dead}/v1"; cfg["ollama_url"] = f"http://127.0.0.1:{dead}"
     ctl(PORT, mode="ok"); before = state(PORT)["calls"]
-    out, evs, err = turn("hello there")
+    out, evs, err = turn("hello there, tell me about rivers")
     check("primary unreachable + Colibri running -> answered by Colibri", err is None and out and "mock Colibri" in out, (out, err))
     check("...Colibri received the request", state(PORT)["calls"] > before)
     check("...fallback notice names Colibri", any(e["type"] == "notice" and "Colibri" in e.get("text", "") for e in evs), [e for e in evs if e["type"] == "notice"])
     cfg["colibri_fallback"] = False
-    out, evs, err = turn("hello there")
+    out, evs, err = turn("hello there, tell me about rivers")
     check("colibri_fallback off -> no fallback, error surfaces", err is not None, (out, err))
     cfg["colibri_fallback"] = True
 
     # primary is Colibri
     cfg.update({"provider": "colibri", "base_url": CBASE, "model": "glm-5.2-colibri", "ollama_url": "http://127.0.0.1:11434"})
-    out, evs, err = turn("hello there")
+    out, evs, err = turn("hello there, tell me about rivers")
     check("Colibri as the chat provider answers", err is None and "mock Colibri" in (out or ""), (out, err))
     ctl(PORT, mode="refuse"); before = state(PORT)["calls"]
     out, evs, err = turn("write a steamy love scene between Elena (29) and Marcus (31)")
@@ -258,7 +258,7 @@ try:
 
     # slow Colibri: loading notice
     ctl(PORT, first_delay=9.5)
-    out, evs, err = turn("hello again")
+    out, evs, err = turn("hello again, tell me about rivers")
     check("slow Colibri: a 'still working' notice is shown", any(e["type"] == "notice" and "Colibri" in e.get("text", "") for e in evs), [e.get("text") for e in evs if e["type"] == "notice"])
     ctl(PORT, first_delay=0)
 
