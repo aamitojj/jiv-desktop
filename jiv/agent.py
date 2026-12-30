@@ -391,6 +391,7 @@ def describe(name, a):
     if name == "run_skill": return f"run saved skill '{a.get('name')}'"
     if name == "save_skill": return f"save skill '{a.get('name')}': {a.get('description', '')[:120]}"
     if name == "start_batch": return describe_batch(a)
+    if name == "generate_image": return f"Generate local image via ComfyUI: {str(a.get('prompt', ''))[:160]}"
     if name == "create_agent": return f"create agent '{a.get('name')}' (tools: {', '.join(a.get('tools') or ['*'])})"
     if name == "web_search": return f"search the web for: {a.get('query','')}"
     if name == "web_fetch": return f"fetch {a.get('url','')}"
@@ -402,6 +403,7 @@ def describe(name, a):
     return json.dumps(a)[:300]
 
 BATCH_MGR = {"m": None}
+MEDIA_MGR = {"m": None}   # 1.12.0
 def batch_spec(a):
     spec = {k: a.get(k) for k in ("prompt", "count", "source", "template", "verify", "start", "limit", "topic") if a.get(k) not in (None, "")}
     if spec.get("template") and str(spec.get("prompt", "")).strip().lower() in ("", spec["template"].lower()): spec.pop("prompt", None)
@@ -1094,6 +1096,28 @@ class Runner:
         await emit({"type": "batch_started", "job": {k: j[k] for k in ("id", "name", "total", "output_dir")}})
         return (f"Started batch job '{j['name']}' with {j['total']} item(s) (job id {j['id']}). It runs in the background; progress, pause/cancel and "
                 f"downloads are on the Batch page. Results will be saved in {j['output_dir']}. Tell the user this briefly.")
+
+    async def t_generate_image(self, agent, emit, depth, a):
+        m = MEDIA_MGR["m"]
+        if not m: return "Image generation is not available."
+        from . import setup_center as SC
+        tier = SC.classify_tier()["id"]
+        res = m.enqueue({"mode": "txt2img", "prompt": a.get("prompt", ""), "negative_prompt": a.get("negative_prompt", ""),
+                         "width": a.get("width") or 512, "height": a.get("height") or 512, "steps": a.get("steps") or 20, "seed": a.get("seed")},
+                        adult_mode=False, tier_id=tier, agent_name=agent["name"])
+        if not res.get("ok"):
+            return f"Image generation blocked: {res.get('error')}"
+        jid = res["job"]["id"]
+        for _ in range(240):
+            await asyncio.sleep(0.5)
+            j = m.jobs.get(jid) or {}
+            if j.get("status") in ("done", "error", "discarded"): break
+        j = m.jobs.get(jid) or {}
+        if j.get("status") == "done" and j.get("item"):
+            it = j["item"]
+            await emit({"type": "media_generated", "item": it})
+            return f"Generated image saved to gallery ({it['url']}, seed {it['seed']})."
+        return f"Image generation did not complete ({j.get('status')}): {j.get('error') or 'ComfyUI may not be running.'}"
 
     async def t_delegate_to_agent(self, agent, emit, depth, a):
         target_name = str(a.get("agent") or a.get("agent_name") or a.get("name") or "")

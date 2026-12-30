@@ -50,6 +50,11 @@ DEFAULTS = {
     "preload_model": True,        # 1.11.0: load the selected Ollama model at startup
     "small_num_ctx": True,        # 1.11.0: smaller num_ctx for small local models when the prompt clearly fits
     "command_aliases": {},        # 1.11.0: phrases the user taught ("when I say X I mean Y")
+    "comfyui_url": "http://127.0.0.1:8188",
+    "comfyui_secondary_url": "http://127.0.0.1:8189",
+    "media_gpu_mode": "auto",  # 1.12.0: local ComfyUI API address
+    "media_install_dir": "",                 # 1.12.0: chosen drive/folder for ComfyUI and image/video models
+    "civitai_token": "",                     # 1.12.0: optional user-supplied Civitai API token (never required)
     "gpu_ratio": "",              # 1.10.0: llama.cpp --tensor-split, e.g. "3,1"  # 1.10.0: "don't show again" for the hardware heads-up     # 1.10.0: a technical failure of the selected model may fall back to a running Colibri (never on a refusal)
     "prompt_improve": True,     # 1.5.4: clarify rough wording once before answering (original stays in chat)
     "prompt_improve_timeout": 25,  # 1.5.4: seconds for the improve call; on timeout answer the original
@@ -171,6 +176,8 @@ class Config:
 
     def public(self):
         d = dict(self.data)
+        d["civitai_token_set"] = bool(d.get("civitai_token"))
+        d["civitai_token"] = ("••••" + d["civitai_token"][-4:]) if d.get("civitai_token") else ""
         d["colibri_key_set"] = bool(d.get("colibri_key"))
         d["colibri_key"] = ("••••" + d["colibri_key"][-4:]) if d.get("colibri_key") else ""
         d["api_key_set"] = bool(d.get("api_key"))

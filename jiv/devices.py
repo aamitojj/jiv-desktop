@@ -290,3 +290,162 @@ def apply_env_for_start(cfg, backend):
     try: p = plan(list_gpus(), backend, mode, cfg.get("gpu_devices") or None, cfg.get("gpu_ratio") or None)
     except Exception: return {}
     return dict(p.get("env") or {})
+
+
+# ---------------- ComfyUI multi-GPU planning (1.12.0) ----------------
+def plan_comfyui(gpus=None, gpu_mode="auto", media_gpu_mode="auto", device_ids=None, base_port=8188, is_windows=None):
+    """Build a ComfyUI execution plan from detected GPUs and the user's GPU mode.
+
+    Reuses the same device list and Auto/Single/Split setting as chat, plus
+    media-specific modes:
+      - auto / single: best single GPU (dGPU preferred over iGPU)
+      - offload (or gpu_mode='split'): UNet/DiT on primary GPU, CLIP+VAE offloaded
+        to secondary CUDA GPU (same-vendor NVIDIA) or CPU RAM donor (mixed vendor)
+      - parallel: two ComfyUI instances on base_port and base_port+1, one per GPU
+    """
+    if gpus is None:
+        gpus = list_gpus()
+    if is_windows is None:
+        is_windows = platform.system() == "Windows"
+
+    req = (media_gpu_mode or "auto").lower()
+    if req == "auto" and (gpu_mode or "auto").lower() == "split":
+        req = "offload"
+
+    # Sort GPUs: dedicated first, then higher VRAM
+    ordered = sorted(gpus, key=lambda g: (0 if not g.get("integrated") else 1, -(g.get("mem_gb") or 0)))
+    if not ordered:
+        return {
+            "effective_mode": "cpu",
+            "available_modes": ["single"],
+            "instances": [{"port": base_port, "url": f"http://127.0.0.1:{base_port}",
+                           "device_name": "CPU", "backend": "cpu",
+                           "cli_args": ["--port", str(base_port), "--cpu"], "env": {}}],
+            "offload": {"enabled": False, "unet_device": "cpu", "clip_device": "cpu",
+                        "vae_device": "cpu", "donor_device": "cpu", "needs_multigpu_node": False},
+            "needs_directml": False,
+            "mixed_vendors": False,
+            "explanation": "No GPU detected. ComfyUI will run on CPU.",
+            "warning": "",
+        }
+
+    primary = ordered[0]
+    secondary = ordered[1] if len(ordered) > 1 else None
+    nvidia_gpus = [g for g in ordered if g.get("vendor") == "NVIDIA"]
+    amd_intel_gpus = [g for g in ordered if g.get("vendor") in ("AMD", "Intel")]
+    mixed = bool(secondary and primary.get("vendor") != secondary.get("vendor"))
+    apple = primary.get("vendor") == "Apple"
+
+    def _inst_args(gpu, port, cuda_idx=0, dml_idx=0):
+        args = ["--port", str(port), "--disable-auto-launch"]
+        vram = float(gpu.get("mem_gb") or 0)
+        if vram and vram <= 4.5 and not apple:
+            args.append("--lowvram")
+        elif vram and vram <= 8.0 and not apple:
+            args.append("--normalvram")
+        if gpu.get("vendor") == "NVIDIA":
+            args += ["--cuda-device", str(cuda_idx)]
+            backend = "cuda"
+        elif apple:
+            backend = "mps"
+        elif is_windows and gpu.get("vendor") in ("AMD", "Intel"):
+            args += ["--directml", str(dml_idx)]
+            backend = "directml"
+        else:
+            backend = "vulkan"
+        return {"port": port, "url": f"http://127.0.0.1:{port}",
+                "device_name": gpu.get("name", "GPU"), "vendor": gpu.get("vendor", ""),
+                "integrated": bool(gpu.get("integrated")), "mem_gb": gpu.get("mem_gb"),
+                "backend": backend, "cli_args": args, "env": {}}
+
+    # Determine which modes actually work on this hardware
+    available = ["single"]
+    if len(nvidia_gpus) >= 2:
+        available += ["offload", "parallel"]
+    elif mixed and primary.get("vendor") == "NVIDIA" and is_windows:
+        # Mixed NVIDIA dGPU + AMD/Intel iGPU on Windows:
+        # - Offload uses CPU DRAM donor for CLIP/VAE (CUDA process cannot address DirectML iGPU)
+        # - Parallel runs two separate processes: CUDA on dGPU + DirectML on iGPU
+        available += ["offload", "parallel"]
+    elif len(amd_intel_gpus) >= 2 and is_windows:
+        available += ["parallel"]
+    elif not apple and (primary.get("mem_gb") or 0) <= 8.0:
+        # Single low-VRAM card can still offload CLIP/VAE to CPU RAM via MultiGPU node
+        available += ["offload"]
+
+    eff = req if req in available else "single"
+    explanation = ""
+    warning = ""
+    needs_directml = False
+    offload = {"enabled": False, "unet_device": "cuda:0", "clip_device": "cuda:0",
+               "vae_device": "cuda:0", "donor_device": "cpu", "needs_multigpu_node": False}
+
+    if eff == "single":
+        inst = _inst_args(primary, base_port, cuda_idx=0, dml_idx=0)
+        needs_directml = inst["backend"] == "directml"
+        instances = [inst]
+        if mixed:
+            explanation = (f"Defaulting to your dedicated GPU ({primary['name']}) alone. "
+                           f"Your integrated {secondary['name']} uses shared system RAM and a different driver (DirectML vs CUDA), "
+                           f"so Single GPU is the fastest and most reliable choice for individual images.")
+        else:
+            explanation = f"Running ComfyUI on {primary['name']} ({inst['backend'].upper()})."
+
+    elif eff == "offload":
+        if len(nvidia_gpus) >= 2:
+            inst = _inst_args(nvidia_gpus[0], base_port, cuda_idx=0)
+            # Keep both CUDA devices visible for ComfyUI-MultiGPU
+            inst["cli_args"] = ["--port", str(base_port), "--disable-auto-launch", "--cuda-device", "all"]
+            instances = [inst]
+            offload = {"enabled": True, "unet_device": "cuda:0", "clip_device": "cuda:1",
+                       "vae_device": "cuda:1", "donor_device": "cuda:1", "needs_multigpu_node": True}
+            explanation = (f"Offload mode: UNet/DiT on {nvidia_gpus[0]['name']} (cuda:0); "
+                           f"CLIP text encoder and VAE on {nvidia_gpus[1]['name']} (cuda:1) via ComfyUI-MultiGPU.")
+        else:
+            inst = _inst_args(primary, base_port, cuda_idx=0)
+            instances = [inst]
+            offload = {"enabled": True, "unet_device": "cuda:0", "clip_device": "cpu",
+                       "vae_device": "cpu", "donor_device": "cpu", "needs_multigpu_node": True}
+            explanation = (f"Offload mode: UNet/DiT stays on {primary['name']} (cuda:0), while CLIP and VAE offload "
+                           f"to system RAM (CPU) via ComfyUI-MultiGPU to free VRAM for larger models/latents.")
+            if mixed:
+                warning = (f"CUDA and DirectML cannot share one PyTorch process, so {secondary['name']} cannot be used "
+                           f"as a direct CUDA offload target. Offloading CLIP/VAE to system RAM still frees VRAM on {primary['name']}.")
+
+    else:  # parallel
+        if len(nvidia_gpus) >= 2:
+            instances = [
+                _inst_args(nvidia_gpus[0], base_port, cuda_idx=0),
+                _inst_args(nvidia_gpus[1], base_port + 1, cuda_idx=1),
+            ]
+            explanation = (f"Parallel mode: two ComfyUI instances — {nvidia_gpus[0]['name']} on :{base_port} "
+                           f"and {nvidia_gpus[1]['name']} on :{base_port + 1}. Jiv's queue sends jobs to both.")
+        elif mixed and primary.get("vendor") == "NVIDIA" and is_windows:
+            i0 = _inst_args(primary, base_port, cuda_idx=0)
+            i1 = _inst_args(secondary, base_port + 1, dml_idx=1)
+            needs_directml = True
+            instances = [i0, i1]
+            explanation = (f"Parallel mode (mixed vendors): {primary['name']} (CUDA) on :{base_port} "
+                           f"+ {secondary['name']} (DirectML) on :{base_port + 1}.")
+            warning = (f"Experimental on mixed GPUs: {secondary['name']} is an integrated GPU using shared RAM via DirectML "
+                       f"(typically 4–10× slower than {primary['name']}). A single image is not faster, and memory pressure increases; "
+                       f"only batch queues of multiple images see a small throughput gain (~10–25%).")
+        else:
+            i0 = _inst_args(ordered[0], base_port, dml_idx=0)
+            i1 = _inst_args(ordered[1], base_port + 1, dml_idx=1)
+            needs_directml = (i0["backend"] == "directml" or i1["backend"] == "directml")
+            instances = [i0, i1]
+            explanation = f"Parallel mode: {ordered[0]['name']} on :{base_port} + {ordered[1]['name']} on :{base_port + 1}."
+
+    return {
+        "effective_mode": eff,
+        "available_modes": available,
+        "instances": instances,
+        "offload": offload,
+        "needs_directml": needs_directml,
+        "mixed_vendors": mixed,
+        "primary_gpu": primary.get("name", ""),
+        "secondary_gpu": secondary.get("name", "") if secondary else "",
+        "explanation": explanation,
+        "warning": warning,
+    }

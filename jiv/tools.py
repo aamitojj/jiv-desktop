@@ -269,6 +269,8 @@ META = {
     S({"prompt": STR, "count": {"type": "integer", "description": "repeat N times (no source)"}, "source": {"type": "string", "description": "attachment id or path"},
        "template": STR, "verify": {"type": "boolean"}, "start": {"type": "integer", "description": "first item, 1-based"}, "limit": {"type": "integer", "description": "max items"},
        "topic": {"type": "string", "description": "topic for generator templates, e.g. heart failure"}}, [])),
+ "generate_image": (True, "Generate an image locally using ComfyUI. Asks permission first. Enforces Jiv's hard safety limits.",
+    S({"prompt": STR, "negative_prompt": STR, "width": {"type": "integer"}, "height": {"type": "integer"}, "steps": {"type": "integer"}, "seed": {"type": "integer"}}, ["prompt"])),
  "run_skill": (True, "Run a saved skill by name (its script runs with run_code; skills without a script return their steps).",
     S({"name": STR, "stdin": STR}, ["name"])),
 }
@@ -281,7 +283,7 @@ def needs_permission(name):
 
 # small local models (<= 8B, ~4k context) get fewer, shorter tool definitions: less to read, fewer wrong calls
 SMALL_TOOLSET = ["run_code", "read_file", "write_file", "list_dir", "run_shell", "web_search", "web_fetch", "web_summarize", "grammar_check", "open_app",
-                 "system_info", "remember", "recall", "forget", "run_skill", "save_skill", "start_batch"]
+                 "system_info", "remember", "recall", "forget", "run_skill", "save_skill", "start_batch", "generate_image"]
 
 def schemas(allowed, small=False):
     if small:

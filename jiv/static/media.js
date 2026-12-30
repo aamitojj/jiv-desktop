@@ -1,0 +1,319 @@
+// Jiv 1.12.0: Setup Center (hardware-aware local AI installer) + Images & Video (ComfyUI)
+(function () {
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtSec = s => s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+  let scPoll = null, medPoll = null;
+
+  // ---------------- Setup Center ----------------
+  async function openSetupCenter(customDir) {
+    if (scPoll) { clearInterval(scPoll); scPoll = null; }
+    const q = customDir ? ("?install_dir=" + encodeURIComponent(customDir)) : "";
+    const p = await api("/api/setup/center" + q);
+    renderSetupCenter(p);
+  }
+  window.openSetupCenter = openSetupCenter;
+
+  function renderSetupCenter(p) {
+    const gpus = (p.gpus || []).length
+      ? p.gpus.map(g => `<li><b>${esc(g.name)}</b> (${esc(g.vendor)} · ${g.integrated ? "integrated, shared memory" : "dedicated"}${g.mem_gb ? `, ${g.mem_gb} GB` : ""} · ${(g.backends || []).join("/")})</li>`).join("")
+      : "<li>No dedicated GPU detected (CPU-only mode)</li>";
+    const drives = (p.drives || []).map(d =>
+      `<button type="button" class="ghost sm-drv" data-dir="${esc(d.suggested_dir)}">${esc(d.path)} (${d.free_gb} GB free / ${d.total_gb} GB)</button>`
+    ).join(" ");
+    const rows = (p.items || []).map(it => {
+      const checked = it.recommended && !it.installed ? "checked" : "";
+      const tag = it.installed ? `<span class="tag ok">Installed</span>` : (it.recommended ? `<span class="tag">Recommended</span>` : `<span class="tag muted">Optional</span>`);
+      const adultTag = it.adult_only ? ` <span class="tag warn">18+ Adult Studio</span>` : "";
+      const warn = it.warning ? `<div class="md-warn">${esc(it.warning)}</div>` : "";
+      const unBtn = it.installed && it.kind !== "ollama" && it.kind !== "ollama_model"
+        ? ` <button type="button" class="danger ghost sc-uninst" data-id="${esc(it.id)}">Uninstall</button>` : "";
+      return `<tr>
+        <td><input type="checkbox" class="sc-chk" data-id="${esc(it.id)}" data-gb="${it.size_gb}" ${checked} ${it.installed ? "disabled" : ""}></td>
+        <td><b>${esc(it.name)}</b> ${tag}${adultTag}<div class="muted small">${esc(it.note || "")} · Licence: ${esc(it.license || "Open")}</div>${warn}</td>
+        <td style="white-space:nowrap">${it.size_gb} GB</td>
+        <td>${unBtn}</td>
+      </tr>`;
+    }).join("");
+
+    modal(`<div class="md-wrap">
+      <div class="wiz-head"><h2>⚡ Setup Center — Automated Local AI</h2><button class="icon" data-close="1" title="Close">✕</button></div>
+      <div class="md-card">
+        <div class="md-tier">Tier: <b>${esc(p.tier.label)}</b> · Backend: <b>${esc(p.tier.backend)}</b></div>
+        <div class="muted small">RAM: ${p.hardware.ram_total_gb || "?"} GB · Drive type: ${esc(p.hardware.disk_kind || "unknown")} · Free in chosen folder: <b>${p.disk_free_gb} GB</b></div>
+        <ul class="md-gpulist">${gpus}</ul>
+      </div>
+      <div class="md-card">
+        <h4>Install drive &amp; folder (models are never bundled; pick a drive with space)</h4>
+        <div class="md-drives">${drives}</div>
+        <div class="row" style="margin-top:8px">
+          <input id="scDir" value="${esc(p.install_dir)}" placeholder="e.g. D:\\JivAI">
+          <button type="button" id="scDirSave">Use folder</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <input id="scCiv" type="password" placeholder="${p.civitai_token_set ? "Civitai token saved (leave blank to keep)" : "Optional Civitai API token (only if you use Civitai links)"}">
+          <button type="button" id="scCivSave" class="ghost">Save token</button>
+        </div>
+        ${!p.disk_ok ? `<div class="md-err">Not enough free disk space in ${esc(p.install_dir)}: need ~${p.disk_needed_gb} GB, only ${p.disk_free_gb} GB free. Choose another drive above.</div>` : ""}
+      </div>
+      <div class="md-card">
+        <h4>Components (sizes shown up front — nothing downloads until you click Install)</h4>
+        <table class="md-tbl"><thead><tr><th></th><th>Component</th><th>Size</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="md-actions">
+          <button type="button" id="scInstRec" class="primary">Install recommended (${p.recommended_download_gb} GB)</button>
+          <button type="button" id="scInstSel">Install selected</button>
+          <button type="button" id="scOpenMedia" class="ghost">Open Images &amp; Video →</button>
+        </div>
+        <div id="scProg"></div>
+      </div>
+      <div class="md-card">
+        <h4>Colibri (optional, link-only)</h4>
+        <div class="muted small">${esc(p.colibri.note)} ${p.colibri.installed ? "<b>Detected on this computer.</b>" : ""}</div>
+        <a href="${esc(p.colibri.releases_url)}" target="_blank" rel="noreferrer" class="md-link">Official Colibri GitHub releases ↗</a>
+      </div>
+    </div>`);
+    $("#modalCard").classList.add("wide");
+
+    document.querySelectorAll(".sm-drv").forEach(b => b.onclick = () => openSetupCenter(b.dataset.dir));
+    $("#scDirSave").onclick = async () => {
+      const d = $("#scDir").value.trim(); if (!d) return;
+      await api("/api/setup/center/dir", { method: "POST", body: { install_dir: d } });
+      openSetupCenter(d);
+    };
+    $("#scCivSave").onclick = async () => {
+      const t = $("#scCiv").value.trim();
+      await api("/api/setup/center/dir", { method: "POST", body: { civitai_token: t } });
+      $("#scCiv").value = ""; $("#scCiv").placeholder = t ? "Civitai token saved" : "Civitai token cleared";
+    };
+    document.querySelectorAll(".sc-uninst").forEach(b => b.onclick = async () => {
+      if (!confirm("Uninstall and remove this component from disk?")) return;
+      await api("/api/setup/center/uninstall", { method: "POST", body: { id: b.dataset.id, install_dir: $("#scDir").value.trim() } });
+      openSetupCenter($("#scDir").value.trim());
+    });
+    $("#scOpenMedia").onclick = () => openMedia();
+    $("#scInstRec").onclick = () => startInstall(true);
+    $("#scInstSel").onclick = () => startInstall(false);
+  }
+
+  async function startInstall(recommended) {
+    const idir = $("#scDir").value.trim();
+    const ids = recommended ? [] : [...document.querySelectorAll(".sc-chk:checked")].map(x => x.dataset.id);
+    const r = await api("/api/setup/center/install", { method: "POST", body: { install_dir: idir, recommended, items: ids } });
+    const host = $("#scProg");
+    if (!r.ok) { host.innerHTML = `<div class="md-err">${esc(r.error || "Install could not start")}</div>`; return; }
+    pollInstall(r.job.id);
+  }
+
+  function pollInstall(jid) {
+    if (scPoll) clearInterval(scPoll);
+    const tick = async () => {
+      const host = $("#scProg"); if (!host) { clearInterval(scPoll); return; }
+      const j = await api("/api/setup/center/job/" + jid);
+      const pr = j.progress || {};
+      const pct = pr.pct || 0;
+      const errs = (j.errors || []).map(e => `<div class="md-err">${esc(e.id)}: ${esc(e.error)}</div>`).join("");
+      host.innerHTML = `<div class="md-prog">
+        <div><b>Status:</b> ${esc(j.status)} ${j.current ? `· ${esc(j.current)}` : ""} (${pct}%${pr.mb_s ? ` · ${pr.mb_s} MB/s · ETA ${fmtSec(pr.eta_s || 0)}` : ""})</div>
+        <div class="md-bar"><div style="width:${Math.min(100, pct)}%"></div></div>
+        ${j.status === "running" ? `<button type="button" id="scCancel" class="danger ghost">Cancel</button>` : ""}
+        ${errs}
+      </div>`;
+      const cb = $("#scCancel"); if (cb) cb.onclick = () => api("/api/setup/center/job/" + jid + "/cancel", { method: "POST" });
+      if (j.status !== "running") { clearInterval(scPoll); scPoll = null; }
+    };
+    tick(); scPoll = setInterval(tick, 1200);
+  }
+
+  // ---------------- Images & Video ----------------
+  let medState = { mode: "txt2img", adult: false, inputPath: "", status: null };
+
+  async function openMedia() {
+    if (medPoll) { clearInterval(medPoll); medPoll = null; }
+    medState.status = await api("/api/media/status");
+    renderMedia();
+  }
+  window.openMedia = openMedia;
+
+  function renderMedia() {
+    const st = medState.status; if (!st) return;
+    const adultOn = st.adult_enabled && medState.adult;
+    const modes = [
+      ["txt2img", "Text to Image", false],
+      ["img2img", "Variations", true],
+      ["upscale", "Upscale 4×", true],
+      ["txt2vid", "Text to Video", false],
+      ["img2vid", "Image to Video", true],
+    ];
+    if (adultOn && modes.find(m => m[0] === medState.mode && m[2])) medState.mode = "txt2img";
+
+    const tabs = modes.map(([id, lbl, usesImg]) => {
+      const dis = adultOn && usesImg;
+      return `<button type="button" class="md-tab ${medState.mode === id ? "active" : ""}" data-mode="${id}" ${dis ? "disabled title='Input images are disabled in Adult Studio'" : ""}>${esc(lbl)}</button>`;
+    }).join("");
+
+    const models = (st.local_models || []).filter(m => !m.adult_only || adultOn);
+    const ckpts = (st.checkpoints || []).map(c => ({ filename: c, name: c + " (ComfyUI)", family: /flux/i.test(c) ? "flux" : /xl/i.test(c) ? "sdxl" : "sd15" }));
+    const allModels = [...ckpts, ...models.filter(m => !ckpts.some(c => c.filename === m.filename))];
+    const modelOpts = allModels.map(m => `<option value="${esc(m.filename || m.id)}" data-fam="${esc(m.family || "sd15")}">${esc(m.name)}${m.installed === false ? " (not downloaded yet)" : ""}</option>`).join("");
+    const presetOpts = (st.presets || []).map(pr => `<option value="${esc(pr.id)}">${esc(pr.label)}</option>`).join("");
+    const isVid = medState.mode === "txt2vid" || medState.mode === "img2vid";
+    const needsImg = medState.mode === "img2img" || medState.mode === "upscale" || medState.mode === "img2vid";
+
+    const gal = (st.gallery || []).length
+      ? st.gallery.map(it => `<div class="md-gal-item">
+          ${it.kind === "video" ? `<img src="${esc(it.url)}" alt="${esc(it.prompt)}">` : `<img src="${esc(it.url)}" alt="${esc(it.prompt)}">`}
+          <div class="muted small">${esc(it.prompt.slice(0, 70))}</div>
+          <div class="muted small">Seed ${it.seed} · ${esc(it.mode)}</div>
+          <div class="hstack"><a href="${esc(it.url)}" download class="md-link">Save</a> <button type="button" class="danger ghost md-del" data-id="${esc(it.id)}">Delete</button></div>
+        </div>`).join("")
+      : `<div class="muted small">No generated images or videos yet.</div>`;
+
+    const qHtml = (st.jobs || []).slice(-5).reverse().map(j =>
+      `<div class="md-qrow"><b>${esc(j.mode)}</b> · ${esc(j.status)} (${j.progress || 0}%) · ${esc(j.prompt.slice(0, 50))} ${j.error ? `<span class="md-err">${esc(j.error)}</span>` : ""}</div>`
+    ).join("") || `<div class="muted small">Queue is empty.</div>`;
+
+    modal(`<div class="md-wrap">
+      <div class="wiz-head"><h2>🎨 Images &amp; Video (Local ComfyUI)</h2><button class="icon" data-close="1" title="Close">✕</button></div>
+      <div class="md-bar-top">
+        <span>ComfyUI: ${st.comfy.reachable ? `<b class="ok">Connected (${esc(st.comfy.url)})</b>` : `<b class="warn">Not running</b>`}</span>
+        <span>Tier: <b>${esc(st.tier.label)}</b></span>
+        ${!st.comfy.reachable && st.comfy_installed ? `<button type="button" id="mdStartComfy">Start ComfyUI</button>` : ""}
+        <button type="button" id="mdToSetup" class="ghost">Setup Center</button>
+        ${st.adult_enabled ? `<label class="hstack"><input type="checkbox" id="mdAdult" style="width:auto" ${adultOn ? "checked" : ""}> <b>Adult Studio (18+)</b></label>` : ""}
+      </div>
+      ${(() => {
+        const gp = st.gpu_plan || {};
+        const avail = gp.available_modes || ["single"];
+        const labels = { single: "Single GPU (default)", offload: "Offload (CLIP + VAE)", parallel: "Parallel (2 GPUs)" };
+        const opts = `<option value="auto" ${st.media_gpu_mode === "auto" ? "selected" : ""}>Auto (${esc(labels[gp.effective_mode] || gp.effective_mode || "Single")})</option>` +
+          avail.map(m => `<option value="${m}" ${st.media_gpu_mode === m ? "selected" : ""}>${esc(labels[m] || m)}</option>`).join("");
+        return `<div class="md-card">
+          <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div class="hstack" style="gap:8px"><b>Image/Video GPU Mode:</b> <select id="mdGpuMode" style="width:auto">${opts}</select></div>
+            <button type="button" id="mdBench" class="ghost">⏱ Benchmark GPUs</button>
+          </div>
+          <div class="muted small" style="margin-top:4px">${esc(gp.explanation || "")}</div>
+          ${gp.warning ? `<div class="md-warn">${esc(gp.warning)}</div>` : ""}
+          <div id="mdBenchOut"></div>
+        </div>`;
+      })()}
+      ${adultOn ? `<div class="md-warn">18+ Adult Studio active: fictional adults only. Minors, real/identifiable people and non-consent are strictly blocked. Input images (img2img, img2video, upscaling, face reference) are disabled.</div>` : ""}
+      <div class="md-tabs">${tabs}</div>
+      <div class="md-card">
+        <div class="md-grid">
+          <div><label>Preset</label><select id="mdPreset">${presetOpts}</select></div>
+          <div><label>Model</label><select id="mdModel">${modelOpts || "<option value='v1-5-pruned-emaonly.safetensors'>v1-5-pruned-emaonly.safetensors</option>"}</select></div>
+        </div>
+        <div style="margin-top:8px"><label>Prompt</label><textarea id="mdPrompt" rows="2" placeholder="Describe the scene, subject, lighting and style…"></textarea></div>
+        <div style="margin-top:6px"><label>Negative prompt</label><input id="mdNeg" placeholder="blurry, low quality, deformed"></div>
+        ${needsImg ? `<div style="margin-top:8px"><label>Input image (normal mode only, safety checker forced on)</label><input type="file" id="mdImgFile" accept="image/png,image/jpeg,image/webp"><div id="mdImgStat" class="muted small">${medState.inputPath ? "Uploaded: " + esc(medState.inputPath) : "Choose a PNG, JPG or WEBP image."}</div></div>` : ""}
+        <div class="md-grid4" style="margin-top:8px">
+          <div><label>Width</label><input id="mdW" type="number" value="512" step="64"></div>
+          <div><label>Height</label><input id="mdH" type="number" value="512" step="64"></div>
+          <div><label>Steps</label><input id="mdSteps" type="number" value="20" min="1" max="80"></div>
+          <div><label>Seed (-1 random)</label><input id="mdSeed" type="number" value="-1"></div>
+        </div>
+        ${isVid ? `<div class="md-grid" style="margin-top:6px"><div><label>Frames</label><input id="mdFrames" type="number" value="25" min="9" max="97"></div><div><label>FPS</label><input id="mdFps" type="number" value="12" min="6" max="30"></div></div>` : ""}
+        <div class="md-actions">
+          <button type="button" id="mdGo" class="primary">Generate</button>
+          <span id="mdEta" class="muted small">Estimating ETA…</span>
+        </div>
+        <div id="mdMsg"></div>
+      </div>
+      <div class="md-card"><h4>Queue</h4><div id="mdQueue">${qHtml}</div></div>
+      <div class="md-card"><h4>Local gallery</h4><div class="md-gal">${gal}</div></div>
+    </div>`);
+    $("#modalCard").classList.add("wide");
+
+    document.querySelectorAll(".md-tab").forEach(b => b.onclick = () => { medState.mode = b.dataset.mode; renderMedia(); });
+    $("#mdToSetup").onclick = () => openSetupCenter();
+    if ($("#mdStartComfy")) $("#mdStartComfy").onclick = async () => {
+      const r = await api("/api/media/start", { method: "POST" });
+      $("#mdMsg").innerHTML = r.ok ? `<div class="muted">Starting ComfyUI (PID ${r.pid})… wait a few seconds and refresh.</div>` : `<div class="md-err">${esc(r.error)}</div>`;
+    };
+    if ($("#mdAdult")) $("#mdAdult").onchange = e => { medState.adult = e.target.checked; renderMedia(); };
+    if ($("#mdGpuMode")) $("#mdGpuMode").onchange = async e => {
+      await api("/api/media/gpu-mode", { method: "POST", body: { media_gpu_mode: e.target.value } });
+      openMedia();
+    };
+    if ($("#mdBench")) $("#mdBench").onclick = async () => {
+      const out = $("#mdBenchOut"); out.innerHTML = `<div class="muted small">Running Single vs Offload vs Parallel benchmark…</div>`;
+      const r = await api("/api/media/benchmark", { method: "POST", body: { model: $("#mdModel")?.value || "v1-5-pruned-emaonly.safetensors" } });
+      if (!r.ok) { out.innerHTML = `<div class="md-err">${esc(r.error || "Benchmark failed")}</div>`; return; }
+      const rows = Object.entries(r.results || {}).map(([k, v]) =>
+        v.status === "ok"
+          ? `<tr><td><b>${esc(k)}</b></td><td>${v.images}</td><td>${v.seconds}s</td><td>${v.images_per_min}/min</td><td>${v.speedup}×</td></tr>`
+          : `<tr><td><b>${esc(k)}</b></td><td colspan="4" class="muted small">Skipped: ${esc(v.reason || "")}</td></tr>`
+      ).join("");
+      out.innerHTML = `<table class="md-tbl" style="margin-top:6px"><thead><tr><th>Mode</th><th>Images</th><th>Time</th><th>Throughput</th><th>vs Single</th></tr></thead><tbody>${rows}</tbody></table>`;
+    };
+    $("#mdPreset").onchange = () => {
+      const pr = (st.presets || []).find(x => x.id === $("#mdPreset").value);
+      if (!pr) return;
+      if (pr.width) $("#mdW").value = pr.width;
+      if (pr.height) $("#mdH").value = pr.height;
+      if (pr.steps) $("#mdSteps").value = pr.steps;
+      if (pr.frames && $("#mdFrames")) $("#mdFrames").value = pr.frames;
+      updateEta();
+    };
+    if ($("#mdImgFile")) $("#mdImgFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = await fetch("/api/media/upload", { method: "POST", headers: { "X-Jiv-Token": TOKEN, "X-Filename": f.name, "X-Adult-Mode": adultOn ? "1" : "0" }, body: f });
+      const d = await r.json();
+      if (!r.ok) { $("#mdImgStat").textContent = d.detail || "Upload rejected"; return; }
+      medState.inputPath = d.path; $("#mdImgStat").textContent = "Uploaded: " + d.name;
+    };
+    ["#mdW", "#mdH", "#mdSteps", "#mdModel", "#mdFrames"].forEach(sel => { if ($(sel)) $(sel).onchange = updateEta; });
+    updateEta();
+    $("#mdGo").onclick = generateNow;
+    document.querySelectorAll(".md-del").forEach(b => b.onclick = async () => {
+      await api("/api/media/item/" + b.dataset.id, { method: "DELETE" });
+      openMedia();
+    });
+  }
+
+  async function updateEta() {
+    const opt = $("#mdModel") && $("#mdModel").selectedOptions[0];
+    const fam = (opt && opt.dataset.fam) || "sd15";
+    const r = await api("/api/media/eta", { method: "POST", body: {
+      mode: medState.mode, family: fam, steps: +($("#mdSteps")?.value || 20),
+      width: +($("#mdW")?.value || 512), height: +($("#mdH")?.value || 512), frames: +($("#mdFrames")?.value || 25)
+    } });
+    if ($("#mdEta")) $("#mdEta").textContent = `Estimated time on ${r.tier_label}: ~${fmtSec(r.eta_s)}`;
+  }
+
+  async function generateNow() {
+    const opt = $("#mdModel") && $("#mdModel").selectedOptions[0];
+    const fam = (opt && opt.dataset.fam) || "sd15";
+    const body = {
+      mode: medState.mode, prompt: ($("#mdPrompt")?.value || "").trim(), negative_prompt: ($("#mdNeg")?.value || "").trim(),
+      model: $("#mdModel")?.value || "v1-5-pruned-emaonly.safetensors", family: fam,
+      width: +($("#mdW")?.value || 512), height: +($("#mdH")?.value || 512), steps: +($("#mdSteps")?.value || 20),
+      seed: +($("#mdSeed")?.value ?? -1), frames: +($("#mdFrames")?.value || 25), fps: +($("#mdFps")?.value || 12),
+      input_image: medState.inputPath, adult_mode: !!(medState.status?.adult_enabled && medState.adult), safety_checker: true,
+    };
+    const r = await fetch("/api/media/generate", { method: "POST", headers: { "Content-Type": "application/json", "X-Jiv-Token": TOKEN }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      $("#mdMsg").innerHTML = `<div class="md-err">${esc(d.error || d.detail || "Generation blocked or failed.")}</div>`;
+      return;
+    }
+    $("#mdMsg").innerHTML = `<div class="muted">Queued job ${esc(d.job.id)} (seed ${d.job.seed}, ETA ~${fmtSec(d.job.eta_s)})…</div>`;
+    if (medPoll) clearInterval(medPoll);
+    medPoll = setInterval(async () => {
+      if (!$("#mdQueue")) { clearInterval(medPoll); medPoll = null; return; }
+      const j = await api("/api/media/job/" + d.job.id);
+      if (j.status === "done" || j.status === "error" || j.status === "discarded") {
+        clearInterval(medPoll); medPoll = null;
+        openMedia();
+      } else {
+        $("#mdMsg").innerHTML = `<div class="muted">Job ${esc(j.id)}: ${esc(j.status)} (${j.progress || 0}%)…</div>`;
+      }
+    }, 1000);
+  }
+
+  window.addEventListener("load", () => {
+    const b1 = document.getElementById("openSetupCenter"); if (b1) b1.onclick = () => openSetupCenter();
+    const b2 = document.getElementById("openMedia"); if (b2) b2.onclick = () => openMedia();
+    if (location.hash === "#setup") setTimeout(() => openSetupCenter(), 900);
+  });
+})();

@@ -25,6 +25,8 @@ try:
     COLI.GPU_ENV = _DV.apply_env_for_start(cfg.data, "colibri")   # 1.10.0: saved GPU choice for a Colibri that Jiv starts
 except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
+from . import setup_center as SC, comfy as CM, media_safety as MS
+setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
 RUNS = {}
 RUN_CONV = {}   # run id -> {"conv": conversation id}
 app = FastAPI(title="Jiv Desktop", docs_url=None, redoc_url=None, openapi_url=None)
@@ -1559,3 +1561,181 @@ async def refusal_act(req: Request):
         db.audit(agent["name"], "refusal_action", {"action": "model", "from": model, "to": pick}, "user")
         return await _one_shot(agent, cid, query, base, key, pick, {"action": "model", "model": pick})
     raise HTTPException(400, "unknown action")
+
+
+# ---------------- Jiv 1.12.0: Setup Center + Images & Video (ComfyUI) ----------------
+@app.get("/api/setup/center")
+async def setup_center_plan(install_dir: str = ""):
+    from . import adult as AD_
+    idir = (install_dir or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    try: omodels = await P.list_models(cfg.get("ollama_url", "http://localhost:11434") + "/v1", timeout=2.0)
+    except Exception: omodels = []
+    plan = await asyncio.to_thread(SC.build_plan, None, None, idir, AD_.enabled(cfg), omodels, cfg.get("gpu_mode", "auto"), cfg.get("media_gpu_mode", "auto"))
+    plan["civitai_token_set"] = bool(cfg.get("civitai_token"))
+    plan["latest_job"] = setup_jobs.latest()
+    return plan
+
+@app.post("/api/setup/center/dir")
+async def setup_center_dir(req: Request):
+    d = await req.json()
+    up = {}
+    if isinstance(d.get("install_dir"), str) and d["install_dir"].strip():
+        up["media_install_dir"] = d["install_dir"].strip()
+    if "civitai_token" in d and isinstance(d["civitai_token"], str) and not d["civitai_token"].startswith("••••"):
+        up["civitai_token"] = d["civitai_token"].strip()
+    if isinstance(d.get("comfyui_url"), str) and d["comfyui_url"].strip():
+        up["comfyui_url"] = CM.norm_url(d["comfyui_url"])
+    if up: cfg.update(up)
+    return {"ok": True, "install_dir": cfg.get("media_install_dir") or SC.default_install_dir()}
+
+@app.post("/api/setup/center/install")
+async def setup_center_install(req: Request):
+    from . import adult as AD_
+    d = await req.json()
+    idir = (d.get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    cfg.update({"media_install_dir": idir})
+    ids = d.get("items") or []
+    plan = await asyncio.to_thread(SC.build_plan, None, None, idir, AD_.enabled(cfg), (), cfg.get("gpu_mode", "auto"), cfg.get("media_gpu_mode", "auto"))
+    if d.get("recommended") and not ids:
+        ids = [i["id"] for i in plan["items"] if i["recommended"] and not i["installed"]]
+    # Enforce adult_only gate
+    allowed_ids = {i["id"] for i in plan["items"]}
+    ids = [i for i in ids if i in allowed_ids]
+    if not ids:
+        return {"ok": False, "error": "Nothing selected to install (or everything selected is already installed)."}
+    # Pre-flight disk check across selected items
+    need_gb = sum(float(i.get("extract_gb") or i["size_gb"]) for i in plan["items"] if i["id"] in ids and not i["installed"])
+    try:
+        SC.check_disk_space(idir, int(need_gb * 1024 ** 3))
+    except SC.DiskSpaceError as e:
+        return {"ok": False, "error": str(e)}
+    job = setup_jobs.start_install(ids, idir, plan["tier"], civitai_token=cfg.get("civitai_token") or "",
+                                   audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+    return {"ok": True, "job": job}
+
+@app.get("/api/setup/center/job/{jid}")
+async def setup_center_job(jid: str):
+    j = setup_jobs.get(jid)
+    if not j: raise HTTPException(404, "job not found")
+    return j
+
+@app.post("/api/setup/center/job/{jid}/cancel")
+async def setup_center_cancel(jid: str):
+    return {"ok": setup_jobs.cancel(jid)}
+
+@app.post("/api/setup/center/uninstall")
+async def setup_center_uninstall(req: Request):
+    d = await req.json()
+    cid = str(d.get("id") or "")
+    idir = (d.get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    res = await asyncio.to_thread(SC.uninstall_component, cid, idir)
+    db.audit("SetupCenter", "setup_uninstall", {"id": cid, "dir": idir}, "ok" if res.get("ok") else "error", res.get("error", ""))
+    return res
+
+@app.get("/api/media/status")
+async def media_status():
+    from . import adult as AD_
+    cl = media.client()
+    ping = await cl.ping()
+    ckpts = await cl.list_checkpoints() if ping["reachable"] else []
+    tier = await asyncio.to_thread(SC.classify_tier)
+    idir = cfg.get("media_install_dir") or SC.default_install_dir()
+    adult_on = AD_.enabled(cfg)
+    # Also list models downloaded into install_dir even if ComfyUI isn't running yet
+    plan = await asyncio.to_thread(SC.build_plan, None, None, idir, adult_on)
+    local_models = [{"id": i["id"], "name": i["name"], "filename": i.get("filename"), "family": i.get("family"), "kind": i["kind"], "adult_only": bool(i.get("adult_only")), "installed": i["installed"]}
+                    for i in plan["items"] if i["kind"] in ("image_model", "video_model", "upscale_model")]
+    return {
+        "comfy": ping, "checkpoints": ckpts, "local_models": local_models, "presets": CM.PRESETS, "gpu_plan": media.gpu_plan(), "media_gpu_mode": cfg.get("media_gpu_mode", "auto"),
+        "tier": tier, "adult_enabled": adult_on, "install_dir": idir,
+        "comfy_installed": SC.is_installed({"kind": "comfyui"}, idir),
+        "gallery": media.gallery(), "jobs": list(media.jobs.values())[-20:],
+    }
+
+@app.post("/api/media/start")
+async def media_start():
+    idir = cfg.get("media_install_dir") or SC.default_install_dir()
+    tier = await asyncio.to_thread(SC.classify_tier)
+    res = media.start_comfyui(idir, tier["id"])
+    db.audit("Media", "comfyui_start", {"dir": idir, "tier": tier["id"]}, "ok" if res.get("ok") else "error", res.get("error", ""))
+    return res
+
+@app.post("/api/media/eta")
+async def media_eta(req: Request):
+    d = await req.json()
+    tier = await asyncio.to_thread(SC.classify_tier)
+    sec = CM.estimate_eta(d.get("mode", "txt2img"), d.get("family", "sd15"), int(d.get("steps") or 20),
+                          int(d.get("width") or 512), int(d.get("height") or 512), int(d.get("frames") or 25), tier["id"])
+    return {"eta_s": sec, "tier": tier["id"], "tier_label": tier["label"]}
+
+@app.post("/api/media/upload")
+async def media_upload(req: Request):
+    """Save an input image for normal-mode variations/upscale/img2vid. Strictly rejected in adult mode."""
+    if req.headers.get("X-Adult-Mode") == "1":
+        raise HTTPException(400, "Input images are disabled in adult mode.")
+    body = await req.body()
+    if not body or len(body) > 25 * 1024 * 1024:
+        raise HTTPException(400, "Empty or too large image (max 25 MB).")
+    ext = Path(req.headers.get("X-Filename") or "input.png").suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(400, "Only PNG, JPG or WEBP images are accepted.")
+    up_dir = media.root / "inputs"; up_dir.mkdir(parents=True, exist_ok=True)
+    p = up_dir / f"in_{uuid.uuid4().hex[:10]}{ext}"
+    p.write_bytes(body)
+    return {"ok": True, "path": str(p), "name": p.name}
+
+@app.post("/api/media/generate")
+async def media_generate(req: Request):
+    from . import adult as AD_
+    d = await req.json()
+    want_adult = bool(d.get("adult_mode"))
+    if want_adult and not AD_.enabled(cfg):
+        raise HTTPException(403, "Adult mode is off. Enable 18+ Adult Creative Writing in Settings first.")
+    tier = await asyncio.to_thread(SC.classify_tier)
+    res = media.enqueue(d, adult_mode=want_adult, tier_id=tier["id"])
+    if not res.get("ok"):
+        return JSONResponse(res, status_code=400)
+    return res
+
+@app.get("/api/media/job/{jid}")
+async def media_job(jid: str):
+    j = media.jobs.get(jid)
+    if not j: raise HTTPException(404, "job not found")
+    return j
+
+@app.get("/api/media/file/{fname}")
+async def media_file(fname: str):
+    if "/" in fname or "\\" in fname or ".." in fname:
+        raise HTTPException(400, "invalid filename")
+    p = media.root / fname
+    if not p.exists() or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
+
+@app.delete("/api/media/item/{item_id}")
+async def media_delete(item_id: str):
+    ok = media.delete_item(item_id)
+    db.audit("Media", "media_delete", {"id": item_id}, "ok" if ok else "not_found")
+    return {"ok": ok}
+
+
+@app.post("/api/media/gpu-mode")
+async def media_gpu_mode(request: Request):
+    b = await request.json()
+    mode = str(b.get("media_gpu_mode") or "auto").lower()
+    if mode not in ("auto", "single", "offload", "parallel"):
+        raise HTTPException(400, "Invalid media_gpu_mode")
+    cfg.set("media_gpu_mode", mode)
+    return {"ok": True, "media_gpu_mode": mode, "gpu_plan": media.gpu_plan()}
+
+
+@app.post("/api/media/benchmark")
+async def media_benchmark(request: Request):
+    b = await request.json() if request.headers.get("content-length") else {}
+    return await media.run_benchmark(
+        model=str(b.get("model") or "v1-5-pruned-emaonly.safetensors"),
+        family=str(b.get("family") or "sd15"),
+        width=int(b.get("width") or 512),
+        height=int(b.get("height") or 512),
+        steps=int(b.get("steps") or 12),
+    )

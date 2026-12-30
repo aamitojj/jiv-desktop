@@ -23,6 +23,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int); ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--browser", action="store_true", help="force browser even if pywebview is installed")
     ap.add_argument("--relaunched", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--setup", action="store_true", help="open Setup Center on launch")
     a = ap.parse_args()
     import uvicorn
     from jiv.server import app, cfg
@@ -30,7 +31,7 @@ def main():
         if not a.no_browser: webbrowser.open(f"http://127.0.0.1:{int(cfg.get('port', 8765))}/")
         return
     port = a.port if a.relaunched and a.port else free_port(a.port or int(cfg.get("port", 8765)))  # relaunch must keep its port
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/" + ("#setup" if a.setup else "")
     # remembered so the updater can restart Jiv the same way after an update
     ui = "none" if a.no_browser else "browser" if a.browser else "auto"
     # installed layout: restart through JivDesktop.exe (it sets JIV_LAUNCHER); otherwise the same python + run.py

@@ -39,7 +39,7 @@ function renderTop() {
 function emptyState() {
   const a = agent();
   $("#messages").innerHTML = `<div class="empty"><h1>Hi, I'm ${esc(a.name)}.</h1><div>I run on your PC with your choice of open-source AI. I'll always ask before changing anything.</div>
-   ${S.state.config.model ? "" : '<p><button class="primary" data-wizard="1">Run the Setup Wizard →</button> <button data-opensettings="1">Settings</button></p>'}
+   ${S.state.config.model ? "" : '<p><button class="primary" data-setupcenter="1">⚡ Automated Setup Center →</button> <button data-wizard="1">Quick Chat Wizard</button> <button data-opensettings="1">Settings</button></p>'}
    <div class="sugg">${["What's my system info?", "List the files in my Downloads folder", "Create an agent called Scout that researches topics on the web", "Search the web for the latest Ollama release"].map(s => `<button data-sugg="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>`;
 }
 async function openConv(id) {
@@ -416,6 +416,7 @@ document.addEventListener("click", e => {
   if (t.dataset.close) return closeModal();
   if (t.dataset.opensettings) return openSettings();
   if (t.dataset.wizard) return openWizard();
+  if (t.dataset.setupcenter) return openSetupCenter();
   if (t.dataset.sugg) return send(t.dataset.sugg);
   if (t.dataset.regen) { const lu = [...document.querySelectorAll("#messages > .msg.user")].pop(); if (lu) removeAfter(lu, false); return send("", { regenerate: true }); }
   if (t.dataset.editlast) return startEdit(t.closest(".msg.user"));

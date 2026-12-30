@@ -43,7 +43,8 @@ ${StrLoc}
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APPNAME} ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "Jiv is a private AI assistant that runs on your own computer.$\r$\n$\r$\nIt installs just for you (no administrator rights needed) and can update itself later from the Updates page.$\r$\n$\r$\nIf you already use Ollama, your downloaded models are found automatically. If not, the Setup Wizard can install a free local model for you.$\r$\n$\r$\nClick Next to continue."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\JivDesktop.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Launch Jiv Desktop"
+!define MUI_FINISHPAGE_RUN_PARAMETERS "--setup"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Jiv Desktop and open Setup Center"
 !define MUI_FINISHPAGE_TEXT "${APPNAME} is installed.$\r$\n$\r$\nYour chats, agents and settings live in %APPDATA%\JivDesktop and are kept when you upgrade."
 
 !insertmacro MUI_PAGE_WELCOME
@@ -159,6 +160,10 @@ Section /o "un.Also delete my data (chats, agents, settings, backups)" UnSecData
   RMDir /r "$APPDATA\JivDesktop"
 SectionEnd
 
+Section /o "un.Also delete downloaded AI models and engines (ComfyUI / models)" UnSecModels
+  RMDir /r "$LOCALAPPDATA\JivAI"
+SectionEnd
+
 Function un.onInit
   ; scripted uninstall: Uninstall.exe /S keeps your data; add /DELETEDATA to remove it as well
   ${GetParameters} $R0
@@ -167,9 +172,15 @@ Function un.onInit
   ${IfNot} ${Errors}
     SectionSetFlags ${UnSecData} ${SF_SELECTED}
   ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/DELETEMODELS" $R1
+  ${IfNot} ${Errors}
+    SectionSetFlags ${UnSecModels} ${SF_SELECTED}
+  ${EndIf}
 FunctionEnd
 
 !insertmacro MUI_UNFUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${UnSecMain} "Removes the program from $INSTDIR."
   !insertmacro MUI_DESCRIPTION_TEXT ${UnSecData} "Unticked = your data in %APPDATA%\JivDesktop is kept for a future reinstall. Ollama and its models are never touched."
+  !insertmacro MUI_DESCRIPTION_TEXT ${UnSecModels} "Unticked = downloaded ComfyUI and image/video models in %LOCALAPPDATA%\JivAI are kept."
 !insertmacro MUI_UNFUNCTION_DESCRIPTION_END
