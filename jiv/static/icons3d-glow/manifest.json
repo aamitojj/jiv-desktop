@@ -1,0 +1,390 @@
+{
+  "version": "1.20.1",
+  "scale": 2,
+  "icons": {
+    "x": {
+      "24": "x-24.webp",
+      "48": "x-48.webp",
+      "72": "x-72.webp",
+      "96": "x-96.webp"
+    },
+    "check": {
+      "24": "check-24.webp",
+      "48": "check-48.webp",
+      "72": "check-72.webp",
+      "96": "check-96.webp"
+    },
+    "checkbox": {
+      "24": "checkbox-24.webp",
+      "48": "checkbox-48.webp",
+      "72": "checkbox-72.webp",
+      "96": "checkbox-96.webp"
+    },
+    "ban": {
+      "24": "ban-24.webp",
+      "48": "ban-48.webp",
+      "72": "ban-72.webp",
+      "96": "ban-96.webp"
+    },
+    "warn": {
+      "24": "warn-24.webp",
+      "48": "warn-48.webp",
+      "72": "warn-72.webp",
+      "96": "warn-96.webp"
+    },
+    "bolt": {
+      "24": "bolt-24.webp",
+      "48": "bolt-48.webp",
+      "72": "bolt-72.webp",
+      "96": "bolt-96.webp"
+    },
+    "edit": {
+      "24": "edit-24.webp",
+      "48": "edit-48.webp",
+      "72": "edit-72.webp",
+      "96": "edit-96.webp"
+    },
+    "trash": {
+      "24": "trash-24.webp",
+      "48": "trash-48.webp",
+      "72": "trash-72.webp",
+      "96": "trash-96.webp"
+    },
+    "search": {
+      "24": "search-24.webp",
+      "48": "search-48.webp",
+      "72": "search-72.webp",
+      "96": "search-96.webp"
+    },
+    "lock": {
+      "24": "lock-24.webp",
+      "48": "lock-48.webp",
+      "72": "lock-72.webp",
+      "96": "lock-96.webp"
+    },
+    "unlock": {
+      "24": "unlock-24.webp",
+      "48": "unlock-48.webp",
+      "72": "unlock-72.webp",
+      "96": "unlock-96.webp"
+    },
+    "shield": {
+      "24": "shield-24.webp",
+      "48": "shield-48.webp",
+      "72": "shield-72.webp",
+      "96": "shield-96.webp"
+    },
+    "bell": {
+      "24": "bell-24.webp",
+      "48": "bell-48.webp",
+      "72": "bell-72.webp",
+      "96": "bell-96.webp"
+    },
+    "tool": {
+      "24": "tool-24.webp",
+      "48": "tool-48.webp",
+      "72": "tool-72.webp",
+      "96": "tool-96.webp"
+    },
+    "wand": {
+      "24": "wand-24.webp",
+      "48": "wand-48.webp",
+      "72": "wand-72.webp",
+      "96": "wand-96.webp"
+    },
+    "chip": {
+      "24": "chip-24.webp",
+      "48": "chip-48.webp",
+      "72": "chip-72.webp",
+      "96": "chip-96.webp"
+    },
+    "box": {
+      "24": "box-24.webp",
+      "48": "box-48.webp",
+      "72": "box-72.webp",
+      "96": "box-96.webp"
+    },
+    "clip": {
+      "24": "clip-24.webp",
+      "48": "clip-48.webp",
+      "72": "clip-72.webp",
+      "96": "clip-96.webp"
+    },
+    "file": {
+      "24": "file-24.webp",
+      "48": "file-48.webp",
+      "72": "file-72.webp",
+      "96": "file-96.webp"
+    },
+    "image": {
+      "24": "image-24.webp",
+      "48": "image-48.webp",
+      "72": "image-72.webp",
+      "96": "image-96.webp"
+    },
+    "folder": {
+      "24": "folder-24.webp",
+      "48": "folder-48.webp",
+      "72": "folder-72.webp",
+      "96": "folder-96.webp"
+    },
+    "folderopen": {
+      "24": "folderopen-24.webp",
+      "48": "folderopen-48.webp",
+      "72": "folderopen-72.webp",
+      "96": "folderopen-96.webp"
+    },
+    "cube": {
+      "24": "cube-24.webp",
+      "48": "cube-48.webp",
+      "72": "cube-72.webp",
+      "96": "cube-96.webp"
+    },
+    "clock": {
+      "24": "clock-24.webp",
+      "48": "clock-48.webp",
+      "72": "clock-72.webp",
+      "96": "clock-96.webp"
+    },
+    "hourglass": {
+      "24": "hourglass-24.webp",
+      "48": "hourglass-48.webp",
+      "72": "hourglass-72.webp",
+      "96": "hourglass-96.webp"
+    },
+    "pause": {
+      "24": "pause-24.webp",
+      "48": "pause-48.webp",
+      "72": "pause-72.webp",
+      "96": "pause-96.webp"
+    },
+    "play": {
+      "24": "play-24.webp",
+      "48": "play-48.webp",
+      "72": "play-72.webp",
+      "96": "play-96.webp"
+    },
+    "stop": {
+      "24": "stop-24.webp",
+      "48": "stop-48.webp",
+      "72": "stop-72.webp",
+      "96": "stop-96.webp"
+    },
+    "star": {
+      "24": "star-24.webp",
+      "48": "star-48.webp",
+      "72": "star-72.webp",
+      "96": "star-96.webp"
+    },
+    "spark": {
+      "24": "spark-24.webp",
+      "48": "spark-48.webp",
+      "72": "spark-72.webp",
+      "96": "spark-96.webp"
+    },
+    "save": {
+      "24": "save-24.webp",
+      "48": "save-48.webp",
+      "72": "save-72.webp",
+      "96": "save-96.webp"
+    },
+    "clipboard": {
+      "24": "clipboard-24.webp",
+      "48": "clipboard-48.webp",
+      "72": "clipboard-72.webp",
+      "96": "clipboard-96.webp"
+    },
+    "refresh": {
+      "24": "refresh-24.webp",
+      "48": "refresh-48.webp",
+      "72": "refresh-72.webp",
+      "96": "refresh-96.webp"
+    },
+    "flask": {
+      "24": "flask-24.webp",
+      "48": "flask-48.webp",
+      "72": "flask-72.webp",
+      "96": "flask-96.webp"
+    },
+    "bulb": {
+      "24": "bulb-24.webp",
+      "48": "bulb-48.webp",
+      "72": "bulb-72.webp",
+      "96": "bulb-96.webp"
+    },
+    "chat": {
+      "24": "chat-24.webp",
+      "48": "chat-48.webp",
+      "72": "chat-72.webp",
+      "96": "chat-96.webp"
+    },
+    "undo": {
+      "24": "undo-24.webp",
+      "48": "undo-48.webp",
+      "72": "undo-72.webp",
+      "96": "undo-96.webp"
+    },
+    "up": {
+      "24": "up-24.webp",
+      "48": "up-48.webp",
+      "72": "up-72.webp",
+      "96": "up-96.webp"
+    },
+    "down": {
+      "24": "down-24.webp",
+      "48": "down-48.webp",
+      "72": "down-72.webp",
+      "96": "down-96.webp"
+    },
+    "right": {
+      "24": "right-24.webp",
+      "48": "right-48.webp",
+      "72": "right-72.webp",
+      "96": "right-96.webp"
+    },
+    "left": {
+      "24": "left-24.webp",
+      "48": "left-48.webp",
+      "72": "left-72.webp",
+      "96": "left-96.webp"
+    },
+    "ext": {
+      "24": "ext-24.webp",
+      "48": "ext-48.webp",
+      "72": "ext-72.webp",
+      "96": "ext-96.webp"
+    },
+    "bot": {
+      "24": "bot-24.webp",
+      "48": "bot-48.webp",
+      "72": "bot-72.webp",
+      "96": "bot-96.webp"
+    },
+    "user": {
+      "24": "user-24.webp",
+      "48": "user-48.webp",
+      "72": "user-72.webp",
+      "96": "user-96.webp"
+    },
+    "thumbup": {
+      "24": "thumbup-24.webp",
+      "48": "thumbup-48.webp",
+      "72": "thumbup-72.webp",
+      "96": "thumbup-96.webp"
+    },
+    "thumbdown": {
+      "24": "thumbdown-24.webp",
+      "48": "thumbdown-48.webp",
+      "72": "thumbdown-72.webp",
+      "96": "thumbdown-96.webp"
+    },
+    "broom": {
+      "24": "broom-24.webp",
+      "48": "broom-48.webp",
+      "72": "broom-72.webp",
+      "96": "broom-96.webp"
+    },
+    "gear": {
+      "24": "gear-24.webp",
+      "48": "gear-48.webp",
+      "72": "gear-72.webp",
+      "96": "gear-96.webp"
+    },
+    "terminal": {
+      "24": "terminal-24.webp",
+      "48": "terminal-48.webp",
+      "72": "terminal-72.webp",
+      "96": "terminal-96.webp"
+    },
+    "chart": {
+      "24": "chart-24.webp",
+      "48": "chart-48.webp",
+      "72": "chart-72.webp",
+      "96": "chart-96.webp"
+    },
+    "laptop": {
+      "24": "laptop-24.webp",
+      "48": "laptop-48.webp",
+      "72": "laptop-72.webp",
+      "96": "laptop-96.webp"
+    },
+    "windows": {
+      "24": "windows-24.webp",
+      "48": "windows-48.webp",
+      "72": "windows-72.webp",
+      "96": "windows-96.webp"
+    },
+    "gpu": {
+      "24": "gpu-24.webp",
+      "48": "gpu-48.webp",
+      "72": "gpu-72.webp",
+      "96": "gpu-96.webp"
+    },
+    "ruler": {
+      "24": "ruler-24.webp",
+      "48": "ruler-48.webp",
+      "72": "ruler-72.webp",
+      "96": "ruler-96.webp"
+    },
+    "code": {
+      "24": "code-24.webp",
+      "48": "code-48.webp",
+      "72": "code-72.webp",
+      "96": "code-96.webp"
+    },
+    "plus": {
+      "24": "plus-24.webp",
+      "48": "plus-48.webp",
+      "72": "plus-72.webp",
+      "96": "plus-96.webp"
+    },
+    "contrast": {
+      "24": "contrast-24.webp",
+      "48": "contrast-48.webp",
+      "72": "contrast-72.webp",
+      "96": "contrast-96.webp"
+    },
+    "target": {
+      "24": "target-24.webp",
+      "48": "target-48.webp",
+      "72": "target-72.webp",
+      "96": "target-96.webp"
+    },
+    "jmark": {
+      "24": "jmark-24.webp",
+      "48": "jmark-48.webp",
+      "72": "jmark-72.webp",
+      "96": "jmark-96.webp"
+    },
+    "mic": {
+      "24": "mic-24.webp",
+      "48": "mic-48.webp",
+      "72": "mic-72.webp",
+      "96": "mic-96.webp"
+    },
+    "micoff": {
+      "24": "micoff-24.webp",
+      "48": "micoff-48.webp",
+      "72": "micoff-72.webp",
+      "96": "micoff-96.webp"
+    },
+    "speaker": {
+      "24": "speaker-24.webp",
+      "48": "speaker-48.webp",
+      "72": "speaker-72.webp",
+      "96": "speaker-96.webp"
+    },
+    "speakeroff": {
+      "24": "speakeroff-24.webp",
+      "48": "speakeroff-48.webp",
+      "72": "speakeroff-72.webp",
+      "96": "speakeroff-96.webp"
+    },
+    "wake": {
+      "24": "wake-24.webp",
+      "48": "wake-48.webp",
+      "72": "wake-72.webp",
+      "96": "wake-96.webp"
+    }
+  }
+}

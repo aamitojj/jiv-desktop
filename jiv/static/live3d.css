@@ -149,24 +149,6 @@
   transition-duration: 75ms;
 }
 
-/* Subtle idle shimmer ONLY on active nav items */
-@keyframes jicActiveShimmer {
-  0%, 100% { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2)) brightness(1); }
-  50%      { filter: drop-shadow(0 2px 6px rgba(212, 28, 36, 0.36)) brightness(1.12); }
-}
-.item.active .jic-3d:not(.jic-active) > img,
-.tab.on .jic-3d:not(.jic-active) > img {
-  animation: jicActiveShimmer 3.8s ease-in-out infinite;
-}
-[data-theme="jarvis"] .item.active .jic-3d:not(.jic-active) > img,
-[data-theme="jarvis"] .tab.on .jic-3d:not(.jic-active) > img {
-  animation: jicActiveShimmerCyan 3.8s ease-in-out infinite;
-}
-@keyframes jicActiveShimmerCyan {
-  0%, 100% { filter: drop-shadow(0 2px 4px rgba(0, 216, 255, 0.22)) brightness(1); }
-  50%      { filter: drop-shadow(0 2px 8px rgba(0, 216, 255, 0.55)) brightness(1.16); }
-}
-
 /* ── 3. JARVIS THEME ONLY: Glazed 3D Glassy Panels + Technical Nerves ────── */
 #jarvisNerves {
   display: none;

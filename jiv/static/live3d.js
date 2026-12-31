@@ -14,7 +14,7 @@ function currentTheme() {
 }
 function fallbackIconSrc() {
   const t = currentTheme();
-  return (t === "ivory" || t === "light") ? "/static/icon-ivory.png" : "/static/icon.png";
+  return t === "jarvis" ? "/static/icon-cyan.png" : (t === "ivory" || t === "light") ? "/static/icon-ivory.png" : "/static/icon.png";
 }
 
 const liveState = {
@@ -100,12 +100,23 @@ function applyThemeMaterials(root, theme, hoverAmt, orbState, level) {
         mat.emissiveIntensity = 1.6 + hoverAmt * 1.4 + activeBoost * 1.5;
       }
     } else {
-      mat.color.setHex(0xe0161e);
-      mat.metalness = 0.86;
-      mat.roughness = 0.18;
-      if (mat.emissive) {
-        mat.emissive.setHex(0xff1820);
-        mat.emissiveIntensity = 0.18 + hoverAmt * 0.45 + activeBoost * 0.55;
+      if (isJarvis) {
+        mat.color.setHex(0x00bfe0);
+        mat.metalness = 0.72;
+        mat.roughness = 0.24;
+        if (mat.emissive) {
+          mat.emissive.setHex(0x00aacc);
+          mat.emissiveIntensity = 0.32 + hoverAmt * 0.25 + activeBoost * 0.2;
+        }
+      } else {
+        // Oxblood metal with a low, deep-red emission; the outer bloom carries the vivid light.
+        mat.color.setHex(0x8d0c14);
+        mat.metalness = 0.62;
+        mat.roughness = 0.26;
+        if (mat.emissive) {
+          mat.emissive.setHex(0x7a0a0f);
+          mat.emissiveIntensity = 0.45 + hoverAmt * 0.35 + activeBoost * 0.30;
+        }
       }
     }
   });
@@ -233,7 +244,8 @@ class LiveLogo3D {
   renderStaticOrLive(now, force = false) {
     if (!this.ready || this.disposed) return;
     if (!this.slot.isConnected) { this.dispose(); return; }
-    this.fallback.src = fallbackIconSrc();
+    const fallbackSrc = fallbackIconSrc();
+    if (this.fallback.getAttribute("src") !== fallbackSrc) this.fallback.src = fallbackSrc;
 
     if (isReduced()) {
       this.slot.classList.remove("jlogo3d-live");

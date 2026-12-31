@@ -31,7 +31,7 @@ def make_mat(name, base_color, metallic=0.85, roughness=0.22, emission=None, emi
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return m
 
-mat_red = make_mat("JivRedMetal", (0.88, 0.05, 0.06), metallic=0.88, roughness=0.20, emission=(0.95, 0.08, 0.08), emission_strength=0.18)
+mat_red = make_mat("JivRedMetal", (0.265, 0.004, 0.007), metallic=0.62, roughness=0.26, emission=(0.195, 0.003, 0.005), emission_strength=0.45)
 mat_plate = make_mat("JivPlateSteel", (0.14, 0.15, 0.17), metallic=0.78, roughness=0.34)
 mat_glow = make_mat("JivEdgeGlow", (1.0, 0.12, 0.14), metallic=0.1, roughness=0.15, emission=(1.0, 0.12, 0.16), emission_strength=2.2)
 

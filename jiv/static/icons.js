@@ -133,6 +133,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
 // Jiv 1.16.0: optional 3D icon images. Line SVGs stay in the sprite and are the fallback.
 (function () {
   let style = "3d";
+  let glowSequence = 0;
   let iconTheme = document.documentElement.dataset.theme || "ivory";
   const known = new Set(Object.keys(JIV_ICONS));
   function baseDir() { return iconTheme === "jarvis" ? "/static/icons3d-cyan" : iconTheme === "ivory" ? "/static/icons3d-ivory" : "/static/icons3d"; }
@@ -140,6 +141,46 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     const size = px <= 28 ? 24 : px <= 56 ? 48 : px <= 84 ? 72 : 96;
     return `${baseDir()}/${name}-${size}.webp`;
   }
+  // Keep original layout dimensions while aligning glow layers to the larger 3D artwork.
+  const glowPending = new Set();
+  let glowFrame = 0;
+  function flushGlowLayout() {
+    glowFrame = 0;
+    const writes = [];
+    for (const wrap of glowPending) {
+      if (!wrap.isConnected) continue;
+      const img = wrap.querySelector(":scope > img.jic3d");
+      if (!img) continue;
+      const w = img.offsetWidth, h = img.offsetHeight;
+      if (!w || !h) continue;
+      writes.push([wrap, img.offsetLeft - wrap.clientLeft, img.offsetTop - wrap.clientTop, w, h]);
+    }
+    glowPending.clear();
+    for (const [wrap, x, y, w, h] of writes) {
+      wrap.style.setProperty("--art-x", x + "px");
+      wrap.style.setProperty("--art-y", y + "px");
+      wrap.style.setProperty("--art-w", w + "px");
+      wrap.style.setProperty("--art-h", h + "px");
+      wrap.style.setProperty("--glow-x", (x - w * .5) + "px");
+      wrap.style.setProperty("--glow-y", (y - h * .5) + "px");
+      wrap.style.setProperty("--glow-w", (w * 2) + "px");
+      wrap.style.setProperty("--glow-h", (h * 2) + "px");
+    }
+  }
+  function queueGlowLayout(wrap) {
+    glowPending.add(wrap);
+    if (!glowFrame) glowFrame = requestAnimationFrame(flushGlowLayout);
+  }
+  const glowObserver = typeof ResizeObserver !== "undefined"
+    ? new ResizeObserver(entries => {
+        for (const e of entries) {
+          if (e.target.parentElement && e.target.parentElement.classList.contains("jic-3d"))
+            queueGlowLayout(e.target.parentElement);
+          else if (glowObserver) glowObserver.unobserve(e.target);
+        }
+      })
+    : null;
+
   function upgrade(svg) {
     if (!svg || svg.dataset.jiv3d === "1" || style !== "3d") return;
     const use = svg.querySelector("use");
@@ -164,8 +205,30 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     const dir = baseDir(); img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
     img.sizes = Math.max(16, px) + "px";
     img.onerror = () => { wrap.replaceWith(svg); svg.dataset.jiv3d = ""; };
+    const glow = document.createElement("span");
+    glow.className = "jic-glow";
+    glow.setAttribute("aria-hidden", "true");
+    const mask = "/static/icons3d-glow/" + name + (px <= 28 ? "-small.webp" : ".webp");
+    glow.style.setProperty("--icon-mask", 'url("' + mask + '")');
+    let phase = glowSequence++;
+    for (let k = 0; k < name.length; k++) phase += name.charCodeAt(k);
+    const duration = 3.1 + (phase % 9) * 0.23;
+    glow.style.setProperty("--glow-duration", duration.toFixed(2) + "s");
+    glow.style.setProperty("--glow-delay", (-((phase * 0.731) % duration)).toFixed(2) + "s");
+    for (const cls of ["jic-glow-base", "jic-glow-flare", "jic-glow-flash"]) {
+      const layer = document.createElement("span");
+      layer.className = cls;
+      glow.appendChild(layer);
+    }
+    const ring = document.createElement("span");
+    ring.className = "jic-glow-ring";
+    ring.setAttribute("aria-hidden", "true");
+    wrap.appendChild(glow);
     wrap.appendChild(img);
+    wrap.appendChild(ring);
     svg.replaceWith(wrap);
+    if (glowObserver) glowObserver.observe(img);
+    queueGlowLayout(wrap);
   }
   function restore(node) {
     const wrap = node.classList && node.classList.contains("jic-3d") ? node : node.closest && node.closest(".jic-3d");
@@ -179,6 +242,8 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
     use.setAttribute("href", "#i-" + name);
     svg.appendChild(use);
+    const oldImage = target.querySelector(":scope > img.jic3d");
+    if (glowObserver && oldImage) glowObserver.unobserve(oldImage);
     target.replaceWith(svg);
   }
   function apply(root) {
@@ -222,6 +287,30 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     apply,
     walk(root) { if (prevWalk) prevWalk(root); apply(root || document); }
   });
+  // Delegated clicks include keyboard activation of native buttons.
+  const glowTimers = new WeakMap();
+  document.addEventListener("click", e => {
+    if (document.documentElement.dataset.reduceEffects === "1" ||
+        (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    let icon = t.closest(".jic-3d");
+    if (!icon) {
+      const host = t.closest("button, a, .item, .tab, .chip-att");
+      icon = host && host.querySelector(".jic-3d");
+    }
+    if (!icon) return;
+    icon.classList.remove("jic-flash");
+    void icon.offsetWidth;
+    icon.classList.add("jic-flash");
+    clearTimeout(glowTimers.get(icon));
+    const target = icon;
+    glowTimers.set(target, setTimeout(() => target.classList.remove("jic-flash"), 550));
+  }, true);
+  document.addEventListener("visibilitychange", () => {
+    document.documentElement.dataset.glowPaused = document.hidden ? "1" : "0";
+  });
+
   document.documentElement.dataset.icons = style;
   const mo = new MutationObserver(muts => {
     for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) apply(n); });

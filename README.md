@@ -2,6 +2,10 @@
 
 Your own AI agent for **Windows and macOS** (Linux works too). Jiv runs on your PC, connects to any open-source AI (Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, or cloud services like OpenRouter, Groq and Together), chats with you like a modern assistant, uses tools on your computer **only with your permission**, and can create and manage more agents when you ask.
 
+## What's new in v1.20.1
+- **Visible live icon glow:** every icon has a staggered breathing glow (red in Ivory, Red HUD and Light; cyan in Jarvis), a brighter hover/focus flare, and a click flash and ring. Reduce effects keeps a static gentle glow.
+- **Deep red metal:** red icons, animation sprites, the J logo and red orb accents now use deep oxblood red with vivid surrounding bloom. Jarvis remains cyan.
+
 ## What's new in v1.20.0
 - **Real-time 3D J emblem:** Blender-exported `jiv-emblem.glb` rendered locally with bundled Three.js (MIT, no CDN) in the sidebar header, boot splash, and About & Updates modal — with idle float & light sweep, cursor-following tilt/parallax, hover glow, click spin + pulse ring, voice/orb state sync, auto-pause when hidden/off-screen, Reduce-effects static mode, and automatic static WebP fallback if WebGL is unavailable.
 - **Live interactive 3D icons:** all 64 icons (Ivory, Red HUD, and Jarvis) gain cursor-following CSS 3D tilt, specular shine sweep, depth shadow, press bounce, keyboard `:focus-visible` support, and 12-frame ±25° Blender rotation sprite scrubbing via one shared `rAF` loop (zero extra WebGL contexts).
