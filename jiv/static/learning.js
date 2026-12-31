@@ -103,11 +103,11 @@ async function openLanguages(force) {
   $("#lgRefresh").onclick = () => openLanguages(true);
   $("#modalCard").querySelectorAll("[data-lginst]").forEach(b => b.onclick = async () => {
     const tr = b.closest("tr"), r = d.runtimes.find(x => x.id === tr.dataset.lid);
-    const ok = await askPermission($("#lgPerm"), `Install ${r.label}`, r.install_cmd + `\n(downloads from the official package source; may show a Windows admin prompt)`, "install_language", { id: r.id });
-    if (!ok) return;
+      const chosen = await driveBeforeConfirm("/api/languages/install", { id: r.id, approved: true }, $("#lgPerm"), `Install ${r.label}`, r.install_cmd + `\n(downloads from the official package source; may show a Windows admin prompt)`, "install_language", { id: r.id });
+      if (!chosen) return;
     const log = tr.querySelector(".lg-log"); b.disabled = true; b.textContent = "Installing…";
     try {
-      const { job } = await api("/api/languages/install", { method: "POST", body: { id: r.id, approved: true } });
+      const { job } = await api("/api/languages/install", { method: "POST", body: chosen });
       const poll = setInterval(async () => {
         const j = await api("/api/languages/jobs/" + job);
         log.innerHTML = `<pre class="mini-log">${esc(j.log.slice(-4).join("\n"))}</pre>`;

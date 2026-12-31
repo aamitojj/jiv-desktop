@@ -704,7 +704,7 @@ class FinderJobs:
         return False
 
     def start(self, entries, install_dir, tier, ollama_url, civitai_token="", audit_fn=None, adult_enabled=False,
-              setup_jobs=None):
+              setup_jobs=None, before_ollama=None):
         jid = uuid.uuid4().hex[:10]
         ev = asyncio.Event()
         self._cancels[jid] = ev
@@ -715,9 +715,19 @@ class FinderJobs:
                 self.jobs.pop(old, None)
         self.jobs[jid] = job
 
+        job["ollama"] = bool(before_ollama)
+        ollama_ready = {"ok": False}
+
         async def pull(entry):
             from . import ollama_mgr as OM
             model = entry["pull"]
+            if before_ollama and not ollama_ready["ok"]:
+                job["ollama"] = False
+                try:
+                    await before_ollama()
+                finally:
+                    job["ollama"] = True
+                ollama_ready["ok"] = True
             ok, msg = await OM.ensure_running(ollama_url, wait=15)
             if not ok:
                 raise RuntimeError(f"Ollama is not running ({msg}). Install or start Ollama from Setup Center first.")

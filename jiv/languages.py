@@ -128,9 +128,11 @@ def install_cmd(lid):
     return None  # Linux: use your package manager
 
 JOBS: dict = {}
-async def install(lid):
+async def install(lid, location=""):
     """Run the installer; returns a job id. Caller must already have the user's permission."""
     cmd = install_cmd(lid)
+    if cmd and location and (IS_WIN or os.environ.get("JIV_WINGET")):
+        cmd = cmd + ["--location", location]
     if not cmd: raise ValueError("No installer available on this system (winget/Homebrew not found).")
     jid = uuid.uuid4().hex[:10]; job = JOBS[jid] = {"id": jid, "lang": lid, "status": "running", "log": ["$ " + " ".join(cmd)], "started": time.time()}
     async def work():

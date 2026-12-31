@@ -6,6 +6,11 @@ const COLORS = ["#e10600", "#b30000", "#7a0000", "#444a51", "#5b6168", "#a8120a"
 const color = n => COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 async function api(path, opts = {}) {
+  if (window.JivDrives) {
+    const gated = await window.JivDrives.gate(path, opts);
+    if (gated === null) return { ok: false, cancelled: true, error: "Installation cancelled. Nothing was downloaded." };
+    opts = gated;
+  }
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "X-Jiv-Token": TOKEN, ...(opts.headers || {}) },
     body: opts.body && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body });
   if (!r.ok) { let e; try { e = (await r.json()).detail } catch { } throw new Error(e || r.statusText); }
@@ -52,6 +57,7 @@ async function openConv(id) {
     else if (m.role === "assistant") {
       const b = addBot(m.meta.agent || agent().name); setMd(b, m.content);
       if (!(m.meta.tool_calls || []).length && m.content) fbBar(b, id, m.id, (d.ratings || {})[m.id]);
+      if (m.meta.drive_install && window.JivDrives) JivDrives.chatCard(b.parentNode.querySelector(".body") || b, m.meta.drive_install);
       if (m.meta.stats) statsChip(b, m.meta.stats);
       if (m.meta.memories) memChip(b, m.meta.memories);
       if (m.meta.tuned) tunedChip(b, { ...m.meta.tuned, verified: m.meta.verified, context: m.meta.context });
@@ -206,6 +212,7 @@ async function send(text, opts = {}) {
           d.innerHTML = `⚡ For ${ev.count.toLocaleString()} questions, the Batch page is faster and more reliable: it writes them one by one${/NCLEX/.test(ev.template) ? " with a rationale and a verify pass" : ""}, in the background, and gives you a JSON file + review Excel. <button class="link" data-openbatch="${esc(pre)}">Open the Batch MCQ generator</button>`;
           $("#messages").append(d); scroll(); break; }
         case "batch_started": { const d = document.createElement("div"); d.className = "notice batch"; d.innerHTML = `⚡ Batch job started: <b>${esc(ev.job.name)}</b> (${ev.job.total} items). <button class="link" data-openbatch>Open the Batch page</button>`; $("#messages").append(d); scroll(); break; }
+        case "drive_install": { const el = stack[depth] || stack[0]; if (window.JivDrives) JivDrives.chatCard(el ? (el.parentNode.querySelector(".body") || el) : $("#messages"), ev.install); scroll(); break; }
         case "update_proposal": { const host = stack[depth]?.parentNode || $("#messages"); updateCard(host, { ...ev.update, diff: ev.diff }, { inChat: true }); scroll(); break; }
         case "error": { const e = document.createElement("div"); e.className = "err"; e.textContent = ev.text; $("#messages").append(e); checkConn(); break; }
         case "stopped": { const n = document.createElement("div"); n.className = "notice"; n.textContent = ev.kept ? "Stopped - the partial answer is kept. Press ↻ Regenerate for a new one." : "Stopped."; $("#messages").append(n); break; }
@@ -310,6 +317,7 @@ async function openSettings() {
   <div class="row"><label>Tool calling</label><label class="hstack"><input type="checkbox" id="s_native" style="width:auto" ${c.native_tools ? "checked" : ""}> Use native tool calling when the model supports it (falls back to JSON mode automatically)</label></div>
   <div class="row"><label>Updates</label><div class="hstack"><button id="s_updates">⬆ Updates & backups</button><span class="muted">Version ${esc(S.state.version || "")}</span></div></div>
   <div class="row"><label>Local AI</label><div class="hstack"><button id="s_wizard">🧙 Re-scan my PC / Change model</button><button id="s_models">📦 Manage models</button></div></div>
+  <div class="row"><label>Install drive</label><div id="s_drives">Loading…</div></div>
   <h3>Permissions</h3>
   <div class="row"><label>Web search</label><div>
     <input class="f" id="s_searx" placeholder="Optional SearXNG base URL (blank = DuckDuckGo + Wikipedia only)" value="${esc(c.searx_url || "")}">
@@ -335,6 +343,7 @@ async function openSettings() {
   <h3>Adult creative writing (18+)</h3>
   <div id="s_adult"></div>
   <div class="hstack" style="justify-content:flex-end"><button data-close="1">Cancel</button><button class="primary" id="s_save">Save</button></div>`);
+  if (window.JivDrives) JivDrives.settings($("#s_drives"));
   const loadModels = async (keep) => {
     $("#s_msg").textContent = "Loading models…";
     const r = await api("/api/models", { method: "POST", body: { base_url: $("#s_base").value, api_key: $("#s_key").value } });

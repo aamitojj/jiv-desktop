@@ -217,6 +217,10 @@ class TestApprovalApi(unittest.TestCase):
         cls.h = {"x-jiv-token": SV.SESSION_TOKEN}
         cls.idir = tempfile.mkdtemp(prefix="jiv-finder-idir-")
 
+    def _dt(self, mid):
+        from tests.drive_helper import token
+        return token("/api/setup/finder/install", {"ids": [mid]}, self.idir, media=(not mid.startswith("ollama:")))
+
     def setUp(self):
         MF.save_cache({})
         self.SV.cfg.update({"adult_mode": False, "adult_confirmed": False, "media_install_dir": self.idir})
@@ -265,7 +269,7 @@ class TestApprovalApi(unittest.TestCase):
             self.assertEqual(r.status_code, 403)
             self.assertEqual(started, [])
             # preview -> confirmation, still no install
-            pv = self.c.post("/api/setup/finder/preview", json={"ids": [mid], "install_dir": self.idir}, headers=self.h).json()
+            pv = self.c.post("/api/setup/finder/preview", json={"ids": [mid], "install_dir": self.idir, "drive_token": self._dt(mid)}, headers=self.h).json()
             self.assertTrue(pv["ok"])
             self.assertIn("total_gb", pv)
             self.assertIn("drive", pv)
@@ -274,9 +278,11 @@ class TestApprovalApi(unittest.TestCase):
             r = self.c.post("/api/setup/finder/install", json={"ids": [mid, "ollama:dolphin-phi"], "install_dir": self.idir,
                                                             "approved": True, "approval_token": pv["approval_token"]}, headers=self.h)
             self.assertEqual(r.status_code, 403)
-            pv = self.c.post("/api/setup/finder/preview", json={"ids": [mid], "install_dir": self.idir}, headers=self.h).json()
+            pv = self.c.post("/api/setup/finder/preview", json={"ids": [mid], "install_dir": self.idir, "drive_token": self._dt(mid)}, headers=self.h).json()
+            dt = self._dt(mid)
+            pv = self.c.post("/api/setup/finder/preview", json={"ids": [mid], "install_dir": self.idir, "drive_token": dt}, headers=self.h).json()
             r = self.c.post("/api/setup/finder/install", json={"ids": [mid], "install_dir": self.idir, "approved": True,
-                                                            "approval_token": pv["approval_token"]}, headers=self.h)
+                                                            "approval_token": pv["approval_token"], "drive_token": dt}, headers=self.h)
             self.assertTrue(r.json()["ok"], r.json())
             self.assertEqual(len(started), 1)
             # token is one-time
@@ -291,14 +297,16 @@ class TestApprovalApi(unittest.TestCase):
         self.SV.cfg.update({"adult_mode": True, "adult_confirmed": True})
         lst = self.c.get("/api/setup/finder", headers=self.h).json()
         self.assertTrue(any(m["id"] == nsfw for m in lst["models"]))
-        pv = self.c.post("/api/setup/finder/preview", json={"ids": [nsfw], "install_dir": self.idir}, headers=self.h).json()
+        from tests.drive_helper import token
+        dt = token("/api/setup/finder/install", {"ids": [nsfw]}, self.idir, media=True)
+        pv = self.c.post("/api/setup/finder/preview", json={"ids": [nsfw], "install_dir": self.idir, "drive_token": dt}, headers=self.h).json()
         self.assertTrue(pv["ok"])
         # switching adult off after approval blocks the install
         self.SV.cfg.update({"adult_mode": False, "adult_confirmed": False})
         started = []
         with mock.patch.object(self.SV.finder_jobs, "start", side_effect=lambda *a, **k: started.append(a) or {"id": "x"}):
             r = self.c.post("/api/setup/finder/install", json={"ids": [nsfw], "install_dir": self.idir, "approved": True,
-                                                            "approval_token": pv["approval_token"]}, headers=self.h)
+                                                            "approval_token": pv["approval_token"], "drive_token": dt}, headers=self.h)
             self.assertIn(r.status_code, (400, 403))
         self.assertEqual(started, [])
 

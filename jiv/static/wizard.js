@@ -18,8 +18,8 @@ function wizShell(step, body) {
   $("#modalCard").classList.add("wide");
 }
 // In-wizard permission card -> Promise<boolean>
-function askPermission(host, title, exact, action, detail) {
-  if (S.state?.config?.auto_approve_all) {   // Settings → "Auto-approve all actions": show what ran, no prompt
+function askPermission(host, title, exact, action, detail, options = {}) {
+  if (S.state?.config?.auto_approve_all && !options.required) {   // Settings → "Auto-approve all actions": show what ran, no prompt
     const d = document.createElement("div"); d.className = "perm done auto";
     d.innerHTML = `<h4>⚡ ${esc(title)}</h4><div class="muted">Auto-approved (Settings → Permissions). Jiv is doing exactly this:</div><div class="cmd">${esc(exact)}</div>`;
     host.innerHTML = ""; host.append(d);
@@ -123,9 +123,12 @@ async function wizOllama() {
   const install = async method => {
     const exact = method === "winget" ? s.winget_cmd : method === "brew" ? `brew install ollama\nbrew services start ollama   (or: ollama serve)`
       : method === "zip" ? `1. Download ${s.mac_zip_url}\n2. Unzip Ollama.app into ${s.mac_target}\n3. xattr -dr com.apple.quarantine ${s.mac_target}/Ollama.app\n4. Launch Ollama.app and wait for ${s.url}` : win ? `1. Download ${s.installer_url}\n2. Run: OllamaSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART\n3. Start the Ollama service (ollama serve)` : s.install_mode === "linux" ? s.linux_cmd : "Open https://ollama.com/download/mac";
-    if (!await askPermission($("#wPerm"), "Install Ollama on this computer", exact, "install_ollama", { method })) return;
+    const sel = await driveBeforeConfirm("/api/ollama/install", { approved: true, method }, $("#wPerm"), "Install Ollama on this computer", exact, "install_ollama", { method });
+    if (!sel) return;
     $("#wAct").classList.add("hidden");
-    const j = await api("/api/ollama/install", { method: "POST", body: { approved: true, method } });
+    let j;
+    try { j = await api("/api/ollama/install", { method: "POST", body: sel }); }
+    catch (e) { $("#wAct").classList.remove("hidden"); alert(e.message || e); return; }
     $("#wProg").innerHTML = progressHTML("pInst");
     pollJob(j.id, $("#pInst"), j => { if (j.status === "done") { $("#wNext").disabled = false; $("#wNext").onclick = wizOllama; $("#wNext").click(); } else $("#wAct").classList.remove("hidden"); });
   };
@@ -141,6 +144,33 @@ async function wizOllama() {
   };
 }
 
+// 1.15.1: choose the drive first, then show the existing permission card with total size and destination.
+async function driveBeforeConfirm(endpoint, request, host, title, exact, action, detail) {
+  if (!host) host = document.createElement("div");
+  let sel;
+  try {
+    // Remembered drives can be confirmed with one click in the dialog.
+    const mem = await JivDrives.call("/api/drives/memory");
+    if (mem.remembered && mem.remembered.drive) {
+      return await JivDrives.dialog(endpoint, request, { mode: "full", detail: exact });
+    }
+    sel = await JivDrives.dialog(endpoint, request, { mode: "select" });
+  } catch (e) { host.innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return null; }
+  if (!sel) return null;
+  const i = sel.info;
+  let text = `${exact}\n\nTotal download: ${i.unknown_size ? "about " : ""}${i.total_gb} GB\nDrive: ${sel.drive} (${sel.label})\nFolder: ${sel.folder}`;
+  if (sel.ollama_dir) text += `\nOllama models: ${sel.ollama_dir}`;
+  for (const n of sel.notes || []) text += `\n${n}`;
+  if (sel.warning) text += `\nWarning: ${sel.warning}`;
+  if (sel.move) text += `\nMOVE existing models (${sel.move_gb} GB) from ${sel.move_from} to ${sel.ollama_dir}; originals are deleted after verification.`;
+  const ok = await askPermission(host, title, text, action, detail, { required: true });
+  if (!ok) { JivDrives.call("/api/drives/cancel", { token: sel.token }).catch(() => {}); return null; }
+  try {
+    const c = await JivDrives.call("/api/drives/confirm", { token: sel.token, confirmed: true, move_confirmed: !!sel.move });
+    return { ...request, install_dir: c.install_dir, drive_token: c.drive_token };
+  } catch (e) { host.innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return null; }
+}
+
 // ---------- step 4: download ----------
 async function wizDownload() {
   const ms = await api("/api/ollama/models");
@@ -152,11 +182,19 @@ async function wizDownload() {
    <div class="hstack" id="wCtl"></div>
    <div class="hstack wiz-nav"><button id="wBack">← Back</button><button class="primary" id="wNext" disabled>Next →</button></div>`);
   $("#wBack").onclick = () => { clearInterval(W.poll); wizChoose(); };
-  if (!await askPermission($("#wPerm"), "Download an AI model", `POST ${W.status?.url || "http://localhost:11434"}/api/pull  {"model": "${W.model}"}` + (info ? `\n≈ ${info.size_gb} GB download` : ""), "pull_model", { model: W.model })) {
+  const ask = () => driveBeforeConfirm("/api/ollama/pull", { approved: true, model: W.model }, $("#wPerm"), "Download an AI model",
+      `POST ${W.status?.url || "http://localhost:11434"}/api/pull  {"model": "${W.model}"}` + (info ? `\n≈ ${info.size_gb} GB download` : ""), "pull_model", { model: W.model });
+  const first = await ask();
+  if (!first) {
     $("#wCtl").innerHTML = '<button id="wRetry">Ask again</button>'; $("#wRetry").onclick = wizDownload; return;
   }
+  let pending = first;
   const go = async (resumed) => {
-    const j = await api("/api/ollama/pull", { method: "POST", body: { approved: true, model: W.model } });
+    const body = pending || await ask(); pending = null;
+    if (!body) { $("#wCtl").innerHTML = '<button id="wRetry">Ask again</button>'; $("#wRetry").onclick = wizDownload; return; }
+    let j;
+    try { j = await api("/api/ollama/pull", { method: "POST", body }); }
+    catch (e) { $("#wProg").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; $("#wCtl").innerHTML = '<button id="wRetry">Ask again</button>'; $("#wRetry").onclick = wizDownload; return; }
     if (!$("#pPull")) $("#wProg").innerHTML = progressHTML("pPull");
     $("#wCtl").innerHTML = '<button class="danger" id="wCancel">⏸ Pause / cancel</button>';
     $("#wCancel").onclick = () => api(`/api/jobs/${j.id}/cancel`, { method: "POST" });
@@ -232,9 +270,15 @@ async function openModels() {
   });
   $("#mPull").onclick = async () => {
     const n = $("#mName").value.trim(); if (!n) return;
-    if (!await askPermission($("#mPerm"), "Download an AI model", `POST ${st.url}/api/pull  {"model": "${n}"}`, "pull_model", { model: n })) return;
+    const ask = () => driveBeforeConfirm("/api/ollama/pull", { approved: true, model: n }, $("#mPerm"), "Download an AI model", `POST ${st.url}/api/pull  {"model": "${n}"}`, "pull_model", { model: n });
+    const first = await ask();
+    if (!first) return;
+    let pending = first;
     const go = async () => {
-      const j = await api("/api/ollama/pull", { method: "POST", body: { approved: true, model: n } });
+      const body = pending || await ask(); pending = null; if (!body) return;
+      let j;
+      try { j = await api("/api/ollama/pull", { method: "POST", body }); }
+      catch (e) { $("#mProg").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return; }
       $("#mProg").innerHTML = progressHTML("pM"); $("#mCtl").innerHTML = '<button class="danger" id="mCancel">⏸ Pause / cancel</button>';
       $("#mCancel").onclick = () => api(`/api/jobs/${j.id}/cancel`, { method: "POST" });
       pollJob(j.id, $("#pM"), async j => { if (j.status === "done") { if (W_USE_AFTER.name === n) { W_USE_AFTER.name = ""; await api("/api/setup/finish", { method: "POST", body: { model: n } }); await refresh(); } openModels(); } else { $("#mCtl").innerHTML = '<button class="primary" id="mRes">▶ Resume</button>'; $("#mRes").onclick = go; } });

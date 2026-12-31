@@ -581,7 +581,10 @@ class Runner:
         """Run agent on conversation until it answers. Returns final text."""
         allowed = agent["tools"] or []
         base, key, model = self.conn(agent)
-        if not model: raise RuntimeError("No model selected. Open Settings and pick a model.")
+        from . import chat_install as CI
+        _last = next((m for m in reversed(self.db.msgs(cid)) if m["role"] == "user"), None) if not model else None
+        _may_install = bool(not model and depth == 0 and _last and CI.parse(_last["content"], self.cfg))
+        if not model and not _may_install: raise RuntimeError("No model selected. Open Settings and pick a model.")
         known = T.all_tool_names()
         final = ""
         primary, fb_used = model, False
@@ -619,6 +622,23 @@ class Runner:
                 await emit({"type": "text", "delta": blk["reply"], "depth": 0})
                 await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
                 return blk["reply"]
+        # 1.15.1: an install requested in chat always replies with a drive-choice card; nothing downloads here.
+        if last_user is not None and not (last_user["meta"] or {}).get("attachments"):
+            install = CI.parse(query, self.cfg) if depth == 0 else None
+            if install:
+                if install.get("blocked"):
+                    reply = install["blocked"]
+                    meta = {"agent": agent["name"]}
+                else:
+                    reply = f"Which drive should I use to install {install['name']}? Nothing downloads until you choose a drive and confirm."
+                    meta = {"agent": agent["name"], "drive_install": install}
+                mid = self.db.add_msg(cid, "assistant", reply, meta)
+                await emit({"type": "step", "agent": agent["name"], "depth": 0})
+                await emit({"type": "text", "delta": reply, "depth": 0})
+                if not install.get("blocked"):
+                    await emit({"type": "drive_install", "install": install, "depth": 0})
+                await emit({"type": "msg_saved", "id": mid, "conv_id": cid})
+                return reply
         # 1.11.0: learned phrasings, local fast path, and fuzzy / Hinglish command understanding (no model call)
         if depth == 0 and last_user is not None and not (last_user["meta"] or {}).get("attachments") and not story and not adult_ctx:
             smart = await self.smart_turn(agent, cid, query, last_user, emit)
@@ -998,6 +1018,19 @@ class Runner:
         if name not in T.all_tool_names() or not ("*" in allowed or name in allowed or name in ("list_agents", "remember", "recall", "forget")):
             res = f"Error: tool '{name}' is not available to this agent."
             await emit({"type": "tool_result", "id": c["id"], "status": "error", "result": res}); return res
+        from . import chat_install as CI
+        tool_cmd = " ".join(str((args or {}).get(k) or "") for k in ("command", "code", "cmd")) if isinstance(args, dict) else ""
+        if name not in ("read_file", "list_files", "web_search", "remember", "recall") and CI.blocked_tool_install(tool_cmd):
+            install = None
+            m = re.search(r"\bollama(?:\.exe)?\s+(?:pull|run)\s+([A-Za-z0-9][A-Za-z0-9._:/-]*)", tool_cmd, re.I)
+            if m:
+                install = CI.parse("ollama pull " + m.group(1), self.cfg)
+            self.db.audit(agent["name"], name, args, "denied", "AI install requires a drive choice")
+            if install and not install.get("blocked"):
+                await emit({"type": "drive_install", "install": install, "depth": 0})
+            res = ("DENIED: AI models and components must be installed through Jiv's drive-choice card. "
+                   "Ask the user to say, for example, 'install qwen2.5:3b' in chat, or use Setup Center. Nothing was downloaded.")
+            await emit({"type": "tool_result", "id": c["id"], "status": "denied", "result": res}); return res
         if self.perms.auto(name, args): decision = "auto"
         else:
             ok = await self.perms.ask(emit, agent, name, args)

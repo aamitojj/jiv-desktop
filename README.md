@@ -1,4 +1,12 @@
 # new readme
+## What's new in v1.15.1
+- **Drive choice before every install:** Model Finder, Setup Center "Install recommended", individual components, Ollama models, ComfyUI image/video models, face-swap models and language runtimes now ask which drive to use before anything downloads. The red HUD dialog lists fixed drives with their label, free and total space, and SSD or HDD type.
+- **Recommendations and space checks:** Jiv recommends the SSD with the most free space that fits the install plus a buffer, warns when the system drive is low on space, and disables drives that are too small. Each drive suggests a folder such as `D:\JivAI`, which you can change with the folder picker. A confirmation then shows the total download size.
+- **Remember my choice:** optionally save the drive and folder. Jiv still asks before every install, with the saved choice pre-selected for one-click confirmation. Settings → Install drive resets the saved choice.
+- **Ollama:** Jiv starts or restarts the Ollama server it manages with `OLLAMA_MODELS` set to the chosen folder. If Ollama is managed outside Jiv, the dialog explains how to change its location. Existing models stay where they are unless you choose and confirm moving them.
+- **Chat:** asking Jiv to install a model in chat replies with a drive-choice card. Nothing downloads until you choose a drive and confirm.
+- **Setup Center:** "Install recommended" and individual Ollama components now install Ollama and download the selected Ollama models to the chosen drive. Previously installed ComfyUI models remain available through ComfyUI's extra model paths.
+
 ## What's new in v1.15.0
 - **Model Finder (Setup Center):** finds uncensored / abliterated chat models on the Ollama library and Hugging Face (GGUF, installed with `ollama pull`, including `hf.co/...`), and NSFW image/video checkpoints on Hugging Face and Civitai when Adult Studio's 18+ opt-in is on. Shows size, fit, installed/missing, licence, source, downloads and updated date; **Find missing** lists what fits and isn't installed. Nothing downloads until you confirm with **Approve and Install**. Minor-related and face-swap/nudify models are excluded; NSFW checkpoints always bring the required local safety check.
 - **Packaging:** update packages no longer bundle `screenshots/` or other non-app folders.

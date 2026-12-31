@@ -27,6 +27,7 @@ except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
 from . import setup_center as SC, comfy as CM, media_safety as MS, faceswap as FS
 from . import model_finder as MF, devices as DV
+from . import drives as DR, drive_routes as DRT
 setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
 faceswap_mgr = FS.FaceSwapManager(media, db, cfg)
 RUNS: dict = {}
@@ -83,6 +84,8 @@ async def settings(req: Request):
     if d.get("provider") == "colibri" and not str(d.get("api_key") or "").strip() and cfg.get("colibri_key"):
         d["api_key"] = cfg.get("colibri_key")   # 1.10.0: picking Colibri in the provider list keeps its saved key
     for k in [k for k in d if str(k).startswith("trade_")]: d.pop(k)   # trading settings go through /api/trade/settings
+    for k in ("install_drive_memory", "ollama_models_dir", "ollama_program_dir", "media_install_dirs"):
+        d.pop(k, None)
     for k in [k for k in d if str(k).startswith("adult_")]: d.pop(k)   # 1.9.0: adult mode changes only through /api/adult/enable (18+ confirmation) and /api/adult/disable
     if d.get("answer_length") not in (None, "auto", "short", "normal", "detailed"): d.pop("answer_length")
     if d.get("verify_mode") not in (None, "off", "auto", "always"): d.pop("verify_mode")
@@ -230,7 +233,11 @@ async def languages_install(req: Request):
     if lid not in LANG.RUNTIMES: raise HTTPException(400, "unknown language")
     if d.get("approved") is not True:
         db.audit("user", "install_language", {"id": lid}, "denied"); raise HTTPException(400, "This needs your permission first.")
-    try: jid = await LANG.install(lid)
+    try:
+        choice = DRT.take(d, DRT.LANG)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    try: jid = await LANG.install(lid, location=str(Path(choice["folder"]) / lid))
     except ValueError as e: raise HTTPException(400, str(e))
     db.audit("user", "install_language", {"id": lid, "cmd": LANG.install_cmd(lid)}, "allowed")
     return {"job": jid}
@@ -590,7 +597,18 @@ async def ollama_install(req: Request):
     if method not in ("installer", "winget", "brew", "zip"): raise HTTPException(400, "bad method")
     detail = {"winget": " ".join(OM.WINGET_CMD), "brew": "brew install ollama && brew services start ollama", "zip": OM.MAC_ZIP_URL}.get(method, OM.INSTALLER_URL)
     _approved(d, "install_ollama", {"method": method, "mode": OM.INSTALL_MODE, "detail": detail})
-    j = OM.new_job("install", method=method); OM.start(OM.install_job, j, OURL(), method); return OM.public_job(j)
+    try:
+        choice = DRT.take(d, DRT.OINSTALL)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    j = OM.new_job("install", method=method, install_dir=choice["folder"])
+    async def run_install(job, url, method):
+        try:
+            await DRT.prepare_ollama(choice, defer_start=True, exclude=job["id"])
+        except Exception as e:
+            job["status"] = "error"; job["error"] = str(e); OM.log(job, job["error"]); return
+        await OM.install_job(job, url, method)
+    OM.start(run_install, j, OURL(), method); return OM.public_job(j)
 
 @app.post("/api/ollama/start")
 async def ollama_start(req: Request):
@@ -607,9 +625,26 @@ async def ollama_pull(req: Request):
     d = await req.json(); model = (d.get("model") or "").strip()
     if not model or any(ch in model for ch in " \"\n;&|"): raise HTTPException(400, "bad model name")
     _approved(d, "pull_model", {"model": model})
-    for j in OM.JOBS.values():
-        if j["kind"] == "pull" and j.get("model") == model and j["status"] == "running": return OM.public_job(j)
-    j = OM.new_job("pull", model=model); OM.start(OM.pull_job, j, OURL(), model); return OM.public_job(j)
+    try:
+        choice = DRT.take(d, DRT.PULL)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    if DRT.busy_ollama():
+        for j in OM.JOBS.values():
+            if j["kind"] == "pull" and j.get("model") == model and j["status"] == "running" and j.get("install_dir") == choice["folder"]:
+                return OM.public_job(j)
+    j = OM.new_job("pull", model=model, install_dir=choice["folder"])
+    async def run_pull(job, url, model):
+        try:
+            OM.log(job, "Preparing the chosen model folder…")
+            await DRT.prepare_ollama(choice, exclude=job["id"])
+            # Protect this download from another install switching Ollama's folder.
+        except asyncio.CancelledError:
+            job["status"] = "cancelled"; raise
+        except Exception as e:
+            job["status"] = "error"; job["error"] = str(e); OM.log(job, job["error"]); return
+        await OM.pull_job(job, url, model)
+    OM.start(run_pull, j, OURL(), model); return OM.public_job(j)
 
 @app.post("/api/ollama/delete")
 async def ollama_delete(req: Request):
@@ -1169,9 +1204,10 @@ async def adult_enable(req: Request):
     import time as _t
     cfg.update({"adult_mode": True, "adult_confirmed": True, "adult_confirmed_at": int(_t.time())})
     db.audit("Adult mode", "enable", {"confirm_18": True, "fictional_adults_only": True}, "ok")
-    jid = await _auto_install_adult_safety()
+    needs = await _auto_install_adult_safety()
     st = await adult_status()
-    st["safety_install_job"] = jid
+    st["safety_install_job"] = None
+    st["safety_needs_drive"] = bool(needs)
     return st
 
 @app.post("/api/adult/disable")
@@ -1587,23 +1623,11 @@ def _faceswap_status(idir):
 
 
 async def _auto_install_adult_safety():
-    """Automatically install the required classifier for an enabled Adult Studio when ComfyUI exists."""
+    """Report whether the required classifier is missing. Downloading always waits for the user's drive choice."""
     from . import safety_classifier as SF
     idir = cfg.get("media_install_dir") or SC.default_install_dir()
     st = SF.status(idir)
-    if st["ready"] or not SF.comfy_python(idir):
-        return None
-    for j in setup_jobs.jobs.values():
-        if j.get("status") == "running":
-            return j.get("id") if "safety_classifier" in j.get("items", []) else None
-    try:
-        tier = await asyncio.to_thread(SC.classify_tier)
-        job = setup_jobs.start_install(["safety_classifier"], idir, tier,
-                                       audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
-        return job["id"]
-    except Exception as e:
-        db.audit("SetupCenter", "setup_install", {"id": "safety_classifier", "error": str(e)[:200]}, "error", str(e)[:300])
-        return None
+    return bool(not st["ready"] and SF.comfy_python(idir))
 
 
 # ---------------- Jiv 1.12.0: Setup Center + Images & Video (ComfyUI) ----------------
@@ -1639,31 +1663,39 @@ async def setup_center_dir(req: Request):
 async def setup_center_install(req: Request):
     from . import adult as AD_
     d = await req.json()
-    idir = (d.get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
-    cfg.update({"media_install_dir": idir})
-    ids = d.get("items") or []
+    try:
+        choice = DRT.take(d, DRT.SETUP)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    idir = choice["folder"]
+    ids = list(choice["info"]["ids"])
     plan = await asyncio.to_thread(SC.build_plan, None, None, idir, AD_.enabled(cfg), (), cfg.get("gpu_mode", "auto"), cfg.get("media_gpu_mode", "auto"))
-    if d.get("recommended") and not ids:
-        ids = [i["id"] for i in plan["items"] if i["recommended"] and not i["installed"]]
     # Enforce adult_only gate
     allowed_ids = {i["id"] for i in plan["items"]}
     ids = [i for i in ids if i in allowed_ids]
-    auto_safety = AD_.enabled(cfg)
-    if auto_safety and not ids and not SC.is_installed({"kind": "safety_classifier"}, idir):
-        # Upgrading users or a previously interrupted install: "Install recommended" still installs the required check.
-        if d.get("recommended"):
-            ids = ["safety_classifier"]
     if not ids:
         return {"ok": False, "error": "Nothing selected to install (or everything selected is already installed)."}
-    ids = SC.with_safety_dependencies(ids, idir, adult_enabled=auto_safety)
-    # Pre-flight disk check across selected items
-    need_gb = sum(float(i.get("extract_gb") or i["size_gb"]) for i in plan["items"] if i["id"] in ids and not i["installed"])
+    ids = SC.with_safety_dependencies(ids, idir, adult_enabled=AD_.enabled(cfg))
+    if set(ids) - set(choice["info"]["ids"]):
+        # Additional required safety components must not appear without being shown to the user.
+        return DRT.refuse("The required components changed. Choose a drive and review the install again.")
     try:
-        SC.check_disk_space(idir, int(need_gb * 1024 ** 3))
+        SC.check_disk_space(idir, int(float(choice["info"]["disk_gb"]) * 1024 ** 3))
     except SC.DiskSpaceError as e:
         return {"ok": False, "error": str(e)}
+    if choice["info"]["media"]:
+        DRT.set_media(idir)
+    extra = {}
+    if choice["info"]["ollama"]:
+        async def _before_ollama(choice=choice):
+            await DRT.prepare_ollama(choice)
+        async def _deferred(choice=choice):
+            await DRT.prepare_ollama(choice, defer_start=True)
+        _before_ollama.deferred = _deferred
+        extra["before_ollama"] = _before_ollama
+        extra["ollama_url"] = OURL()
     job = setup_jobs.start_install(ids, idir, plan["tier"], civitai_token=cfg.get("civitai_token") or "",
-                                   audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+                                   audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec), **extra)
     return {"ok": True, "job": job}
 
 @app.post("/api/setup/center/safety")
@@ -1673,17 +1705,19 @@ async def setup_center_safety(req: Request):
         d = await req.json()
     except Exception:
         d = {}
-    idir = str((d or {}).get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    try:
+        choice = DRT.take(d, DRT.SAFETY)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    idir = choice["folder"]
     from . import safety_classifier as SF
     for j in setup_jobs.jobs.values():
         if j.get("status") == "running" and "safety_classifier" in j.get("items", []) and j.get("install_dir") == idir:
             return {"ok": True, "job": j, "already": True}
-    if (d or {}).get("automatic") and not SF.comfy_python(idir):
-        return {"ok": False, "error": "The safety check will be installed automatically with ComfyUI."}
     try:
         ids = SC.with_safety_dependencies(["safety_classifier"], idir, adult_enabled=False)
         tier = await asyncio.to_thread(SC.classify_tier)
-        cfg.update({"media_install_dir": idir})
+        DRT.set_media(idir)
         SF.reset(idir) if not any(j.get("status") == "running" for j in setup_jobs.jobs.values()) else None
         job = setup_jobs.start_install(ids, idir, tier,
                                        audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
@@ -1767,7 +1801,13 @@ async def finder_preview(req: Request):
     """Step 1 of approval: returns the confirmation details (total size, target drive) and a one-time approval token."""
     d = await req.json()
     ids = [str(x) for x in (d.get("ids") or [])][:50]
-    idir, tier, adult_on, chosen, rejected = await _finder_resolve(ids, d.get("install_dir") or "")
+    try:
+        choice = DR.get_token(d.get("drive_token"), DRT.FINDER, d)
+        if choice["state"] not in ("selected", "confirmed"):
+            raise DR.DriveError("Choose which drive to install to before installing. Nothing was downloaded.")
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    idir, tier, adult_on, chosen, rejected = await _finder_resolve(ids, choice["folder"])
     if not chosen:
         return {"ok": False, "error": "Nothing to install.", "rejected": rejected}
     total = round(sum(float(r["size_gb"]) for r in chosen), 2)
@@ -1796,6 +1836,13 @@ async def finder_install(req: Request):
     if d.get("approved") is not True:
         db.audit("ModelFinder", "finder_install", {"ids": ids}, "denied", "no approval")
         return JSONResponse({"ok": False, "error": "Approval required: review the confirmation and click Approve and Install."}, 403)
+    try:
+        # Check the drive choice before consuming the finder approval.
+        _dc = DR.get_token(d.get("drive_token"), DRT.FINDER, d)
+        if _dc["state"] != "confirmed":
+            raise DR.DriveError("Confirm the drive and the total download size before installing. Nothing was downloaded.")
+    except DR.DriveError as e:
+        return DRT.refuse(e)
     a, err = MF.take_approval(d.get("approval_token"), ids, idir)
     if not a:
         db.audit("ModelFinder", "finder_install", {"ids": ids}, "denied", err)
@@ -1813,10 +1860,19 @@ async def finder_install(req: Request):
         SC.check_disk_space(idir, int(need * 1024 ** 3))
     except SC.DiskSpaceError as e:
         return {"ok": False, "error": str(e)}
+    try:
+        choice = DRT.take(d, DRT.FINDER)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    extra = {}
+    if choice["info"]["ollama"]:
+        extra["before_ollama"] = lambda: DRT.prepare_ollama(choice)
+    if choice["info"]["media"]:
+        DRT.set_media(idir)
     db.audit("ModelFinder", "finder_approve", {"ids": [r["id"] for r in chosen], "dir": idir, "total_gb": round(need, 2)}, "approved")
     job = finder_jobs.start(chosen, idir, tier, OURL(), civitai_token=cfg.get("civitai_token") or "",
                             audit_fn=lambda tool, args, dec: db.audit("ModelFinder", tool, args, dec),
-                            adult_enabled=adult_on, setup_jobs=setup_jobs)
+                            adult_enabled=adult_on, setup_jobs=setup_jobs, **extra)
     return {"ok": True, "job": job, "rejected": rejected}
 
 @app.get("/api/setup/finder/job/{jid}")
@@ -1970,7 +2026,11 @@ async def setup_center_faceswap(req: Request):
         d = await req.json()
     except Exception:
         d = {}
-    idir = str((d or {}).get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    try:
+        choice = DRT.take(d, DRT.FACE)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    idir = choice["folder"]
     want_enh = bool((d or {}).get("enhancer"))
     only_enh = bool((d or {}).get("only_enhancer"))
     for j in setup_jobs.jobs.values():
@@ -1982,7 +2042,7 @@ async def setup_center_faceswap(req: Request):
         req_ids = ["faceswap_enhancer"] if only_enh else (["faceswap_engine", "faceswap_enhancer"] if want_enh else ["faceswap_engine"])
         ids = SC.with_safety_dependencies(req_ids, idir, adult_enabled=False)
         tier = await asyncio.to_thread(SC.classify_tier)
-        cfg.update({"media_install_dir": idir})
+        DRT.set_media(idir)
         FS.reset(idir)
         job = setup_jobs.start_install(ids, idir, tier,
                                        audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
@@ -2060,3 +2120,8 @@ async def faceswap_run(req: Request):
     if not res.get("ok"):
         return JSONResponse(res, status_code=int(res.get("status") or 400))
     return res
+
+
+# ---------------- Jiv 1.15.1: install drive selection ----------------
+import sys as _sys
+DRT.register(_sys.modules[__name__])

@@ -193,6 +193,34 @@ class ComfyClient:
             return r.content
 
 
+def _extra_model_config(active_root, dirs):
+    """Write a ComfyUI config exposing models stored in other chosen folders. JSON is valid YAML."""
+    cfg = {}
+    for d in dirs:
+        base = Path(d) / "ComfyUI"
+        candidates = [base]
+        if (base / "ComfyUI" / "models").is_dir():
+            candidates.append(base / "ComfyUI")
+        active = main = active_root
+        if (active_root / "ComfyUI" / "main.py").exists() and not (active_root / "main.py").exists():
+            active = active_root / "ComfyUI"
+        for c in candidates:
+            if not (c / "models").is_dir():
+                continue
+            if os.path.normcase(str(c.resolve())) == os.path.normcase(str(active.resolve())):
+                continue
+            entry = {"base_path": str(c.resolve())}
+            for sub in ("checkpoints", "diffusion_models", "unet", "text_encoders", "clip", "vae", "loras",
+                        "upscale_models", "controlnet", "clip_vision", "embeddings"):
+                entry[sub] = "models/" + sub
+            cfg[f"jiv_{len(cfg) + 1}"] = entry
+    if not cfg:
+        return ""
+    path = data_dir() / "comfy-extra-model-paths.yaml"
+    path.write_text(json.dumps(cfg, indent=2), "utf-8")
+    return str(path)
+
+
 class MediaManager:
     """Manages local image/video generation jobs, safety checks, audit log and gallery storage."""
     def __init__(self, cfg, db):
@@ -267,11 +295,24 @@ class MediaManager:
         if self._proc is not None and self._proc.poll() is None:
             return {"ok": True, "already": True, "pid": self._proc.pid}
         root = Path(install_dir) / "ComfyUI"
-        main_py = root / "main.py"
-        if not main_py.exists():
-            alt = root / "ComfyUI" / "main.py"
-            if alt.exists(): main_py = alt
-            else: return {"ok": False, "error": f"ComfyUI is not installed in {root}. Install it in Setup Center first."}
+        from . import drives as DR
+        others = DR.other_media_dirs(install_dir)
+
+        def find_main(r):
+            if (r / "main.py").exists(): return r / "main.py"
+            if (r / "ComfyUI" / "main.py").exists(): return r / "ComfyUI" / "main.py"
+            return None
+
+        main_py = find_main(root)
+        if main_py is None:
+            for other in others:
+                r = Path(other) / "ComfyUI"
+                if find_main(r):
+                    root = r
+                    main_py = find_main(r)
+                    break
+        if main_py is None:
+            return {"ok": False, "error": f"ComfyUI is not installed in {root}. Install it in Setup Center first."}
         py = None
         for cand in (root / "python_embeded" / "python.exe", root / ".venv" / "bin" / "python", root / ".venv" / "Scripts" / "python.exe"):
             if cand.exists(): py = str(cand); break
@@ -282,6 +323,9 @@ class MediaManager:
         try:
             for inst in plan["instances"]:
                 args = [py, str(main_py), "--listen", "127.0.0.1"] + list(inst["cli_args"])
+                extra_cfg = _extra_model_config(root, [install_dir] + others)
+                if extra_cfg:
+                    args += ["--extra-model-paths-config", extra_cfg]
                 if tier_id == "cpu_only" and "--cpu" not in args:
                     args.append("--cpu")
                 proc = subprocess.Popen(args, cwd=str(main_py.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, **kw)

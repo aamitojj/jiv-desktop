@@ -456,7 +456,7 @@ class TestSetupAutomaticInstall(Base):
 
 
 class TestServerAutomaticInstall(Base):
-    def test_enabling_adult_studio_starts_classifier_install(self):
+    def test_enabling_adult_studio_waits_for_drive_choice(self):
         from jiv import server
         class Req:
             async def json(self):
@@ -473,15 +473,18 @@ class TestServerAutomaticInstall(Base):
              mock.patch.object(SF, "comfy_python", return_value=sys.executable), \
              mock.patch.object(SC, "classify_tier", return_value={"id": "cpu_only"}):
             result = asyncio.run(server.adult_enable(Req()))
-        self.assertEqual(result["safety_install_job"], "job1")
-        self.assertEqual(jobs.start_install.call_args.args[0], ["safety_classifier"])
+        self.assertIsNone(result["safety_install_job"])
+        self.assertTrue(result["safety_needs_drive"])
+        jobs.start_install.assert_not_called()   # fail-closed until the user chooses a drive
 
     def test_setup_endpoint_adds_classifier_to_selected_install(self):
         from jiv import server
         install = self.install
+        from tests.drive_helper import token
+        body = {"install_dir": str(install), "items": ["img_sd15"]}
         class Req:
             async def json(self):
-                return {"install_dir": str(install), "items": ["img_sd15"]}
+                return body
         fake_cfg = Cfg(self.url, self.install)
         fake_cfg.d.update(adult_mode=True, adult_confirmed=True)
         fake_cfg.update = lambda d: fake_cfg.d.update(d)
@@ -491,6 +494,9 @@ class TestServerAutomaticInstall(Base):
              mock.patch.object(server, "setup_jobs", jobs), mock.patch.object(server, "SC", SC):
             plan = SC.build_plan(hw={"ram_total_gb": 16}, gpus=[], install_dir=self.install, include_adult=True)
             with mock.patch.object(SC, "build_plan", return_value=plan):
+                info = asyncio.run(server.DRT.describe("/api/setup/center/install", body, str(install)))
+                self.assertIn("safety_classifier", info["ids"])
+                body["drive_token"] = token("/api/setup/center/install", body, str(install), ids=info["ids"])
                 result = asyncio.run(server.setup_center_install(Req()))
         self.assertTrue(result["ok"], result)
         self.assertIn("safety_classifier", jobs.start_install.call_args.args[0])

@@ -94,7 +94,10 @@
 
   async function preview() {
     const box = document.getElementById("mfConfirm");
-    const r = await api("/api/setup/finder/preview", { method: "POST", body: { ids: [...state.sel], install_dir: dir() } });
+    const ids = [...state.sel];
+    const chosen = await JivDrives.dialog("/api/setup/finder/install", { ids }, { mode: "select" });
+    if (!chosen) { box.innerHTML = ""; return; }
+    const r = await api("/api/setup/finder/preview", { method: "POST", body: { ids, install_dir: chosen.folder, drive_token: chosen.token } });
     if (!r.ok) { box.innerHTML = `<div class="md-err">${esc(r.error || "Could not prepare the install")}</div>`; return; }
     const list = r.items.map(m => `<li>${esc(m.name)} <span class="muted small">${esc(m.variant || "")} · ${m.size_gb} GB · ${esc(m.source)}${m.adult_only ? " · 18+ NSFW" : ""}</span></li>`).join("");
     const rej = (r.rejected || []).map(x => `<div class="muted small">Skipped ${esc(x.id)}: ${esc(x.error)}</div>`).join("");
@@ -104,6 +107,9 @@
       <div>Total download: <b>${r.total_gb} GB</b>${r.extra_required_gb ? ` + <b>${r.extra_required_gb} GB</b> for the required local safety check${r.classifier_required ? " (and ComfyUI if missing)" : ""}` : ""}</div>
       <div>Target folder: <b>${esc(r.install_dir)}</b> (drive ${esc(r.drive)}) · ${r.disk_free_gb} GB free</div>
       ${r.classifier_required ? `<div class="muted small">NSFW checkpoints always install the required local safety check first. If it fails, no NSFW checkpoint is downloaded.</div>` : ""}
+      ${chosen.ollama_dir ? `<div>Ollama models: <b>${esc(chosen.ollama_dir)}</b></div>` : ""}
+      ${(chosen.notes || []).map(n => `<div class="muted small">${esc(n)}</div>`).join("")}
+      ${chosen.move ? `<label class="muted small"><input type="checkbox" id="mfMoveConfirm" style="width:auto"> Move existing Ollama models (${esc(chosen.move_gb)} GB) from ${esc(chosen.move_from)} to ${esc(chosen.ollama_dir)} and delete the originals after verifying the copy.</label>` : ""}
       ${!r.disk_ok ? `<div class="md-err">Not enough free space: need about ${r.disk_needed_gb} GB. Choose another drive in Setup Center.</div>` : ""}
       <div class="md-actions">
         <button type="button" id="mfApprove" class="primary" ${r.disk_ok ? "" : "disabled"}>Approve and Install</button>
@@ -113,12 +119,14 @@
     ap.focus();
     ap.onclick = async () => {
       ap.disabled = true;
-      const res = await api("/api/setup/finder/install", { method: "POST", body: { ids: r.items.map(m => m.id), install_dir: r.install_dir, approved: true, approval_token: r.approval_token } });
+      try { await JivDrives.confirmFinder(chosen, r); }
+      catch (e) { box.insertAdjacentHTML("beforeend", `<div class="md-err">${esc(e.message || e)}</div>`); ap.disabled = false; return; }
+      const res = await api("/api/setup/finder/install", { method: "POST", body: { ids: r.items.map(m => m.id), install_dir: r.install_dir, approved: true, approval_token: r.approval_token, drive_token: chosen.token } });
       if (!res.ok) { box.insertAdjacentHTML("beforeend", `<div class="md-err">${esc(res.error || "Install could not start")}</div>`); return; }
       box.innerHTML = "";
       poll(res.job.id);
     };
-    document.getElementById("mfCancelConfirm").onclick = () => { box.innerHTML = ""; };
+    document.getElementById("mfCancelConfirm").onclick = () => { box.innerHTML = ""; JivDrives.call("/api/drives/cancel", { token: chosen.token }).catch(() => {}); };
   }
 
   function poll(jid) {

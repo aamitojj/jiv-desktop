@@ -53,6 +53,10 @@ DEFAULTS = {
     "comfyui_url": "http://127.0.0.1:8188",
     "comfyui_secondary_url": "http://127.0.0.1:8189",
     "media_gpu_mode": "auto",  # 1.12.0: local ComfyUI API address
+    "install_drive_memory": {},              # 1.15.1: remembered {drive, folder}; Jiv still asks before every install
+    "ollama_program_dir": "",                # 1.15.1: Windows location of the Ollama program installed by Jiv
+    "ollama_models_dir": "",                 # 1.15.1: OLLAMA_MODELS for the Ollama server Jiv starts
+    "media_install_dirs": [],                # 1.15.1: previous media folders, kept in place when another drive is chosen
     "media_install_dir": "",                 # 1.12.0: chosen drive/folder for ComfyUI and image/video models
     "civitai_token": "",                     # 1.12.0: optional user-supplied Civitai API token (never required)
     "gpu_ratio": "",              # 1.10.0: llama.cpp --tensor-split, e.g. "3,1"  # 1.10.0: "don't show again" for the hardware heads-up     # 1.10.0: a technical failure of the selected model may fall back to a running Colibri (never on a refusal)

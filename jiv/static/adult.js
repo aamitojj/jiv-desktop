@@ -22,7 +22,14 @@ async function openAdultConfirm() {
   const upd = () => { $("#ad_go").disabled = !($("#ad_18").checked && $("#ad_fic").checked); };
   $("#ad_18").onchange = upd; $("#ad_fic").onchange = upd;
   $("#ad_go").onclick = async () => {
-    try { await api("/api/adult/enable", { method: "POST", body: { confirm_18: $("#ad_18").checked, fictional_adults_only: $("#ad_fic").checked } }); await adultReload(); openStudio("story"); }
+    try {
+      const enabled = await api("/api/adult/enable", { method: "POST", body: { confirm_18: $("#ad_18").checked, fictional_adults_only: $("#ad_fic").checked } });
+      if (enabled && enabled.safety_needs_drive && window.JivDrives) {
+        try { await api("/api/setup/center/safety", { method: "POST", body: {} }); }
+        catch (e) { alert(e.message || e); }
+      }
+      await adultReload(); openStudio("story");
+    }
     catch (e) { $("#ad_err").textContent = e.message; $("#ad_err").classList.remove("hidden"); }
   };
 }

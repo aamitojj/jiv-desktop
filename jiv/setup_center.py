@@ -715,8 +715,15 @@ class SetupJobs:
         if ev: ev.set(); return True
         return False
 
-    def start_install(self, comp_ids, install_dir, tier, civitai_token="", audit_fn=None, adult_enabled=False):
+    def start_install(self, comp_ids, install_dir, tier, civitai_token="", audit_fn=None, adult_enabled=False,
+                      before_ollama=None, ollama_url=""):
         comp_ids = with_safety_dependencies(comp_ids, install_dir, adult_enabled=adult_enabled)
+        if before_ollama and "ollama" in comp_ids:
+            first = next((n for n, c in enumerate(comp_ids)
+                          if any(x["id"] == c and x["kind"] == "ollama_model" for x in COMPONENTS)), None)
+            if first is not None and comp_ids.index("ollama") > first:
+                comp_ids.remove("ollama")
+                comp_ids.insert(first, "ollama")
         total_gb = sum(c["size_gb"] for c in COMPONENTS if c["id"] in comp_ids)
         if total_gb > 0:
             check_disk_space(install_dir, int(total_gb * (1024 ** 3)))
@@ -729,6 +736,63 @@ class SetupJobs:
             for old_id in [k for k, v in list(self.jobs.items()) if v.get("status") != "running"][:-40]:
                 self.jobs.pop(old_id, None)
         self.jobs[jid] = job
+
+        job["ollama"] = bool(before_ollama)
+
+        async def ollama_component(cid, item):
+            from . import ollama_mgr as OM
+            engine = item["kind"] == "engine"
+            j = OM.new_job("install" if engine else "pull", status="preparing", install_dir=install_dir)
+            task = None
+            try:
+                if not ready["ollama"]:
+                    job["ollama"] = False
+                    try:
+                        if engine and not OM.find_binary() and not await OM.version(ollama_url):
+                            await prepare_deferred()
+                            j["status"] = "running"
+                            await OM.install_job(j, ollama_url, "installer")
+                        else:
+                            await before_ollama()
+                    finally:
+                        job["ollama"] = True
+                    if j["status"] == "error":
+                        raise RuntimeError(j.get("error") or "Ollama installation failed.")
+                    ready["ollama"] = True
+                if engine:
+                    if not OM.find_binary() and not await OM.version(ollama_url):
+                        j["status"] = "running"
+                        await OM.install_job(j, ollama_url, "installer")
+                        if j["status"] != "done":
+                            raise RuntimeError(j.get("error") or "Ollama installation failed.")
+                else:
+                    j.update(kind="pull", model=item["ollama_name"], status="running")
+                    task = asyncio.create_task(OM.pull_job(j, ollama_url, item["ollama_name"]))
+                    while not task.done():
+                        if ev.is_set():
+                            task.cancel()
+                            try: await task
+                            except asyncio.CancelledError: pass
+                            raise asyncio.CancelledError()
+                        job["progress"] = {"pct": j.get("percent", 0), "done_bytes": j.get("completed", 0),
+                                           "total_bytes": j.get("total", 0), "mb_s": round(j.get("speed_mbps", 0), 1)}
+                        await asyncio.sleep(0.2)
+                    await task
+                    if j["status"] != "done":
+                        raise RuntimeError(j.get("error") or f"{item['name']} did not finish installing.")
+            finally:
+                if task is not None and not task.done():
+                    task.cancel()
+                OM.JOBS.pop(j["id"], None)
+
+        async def prepare_deferred():
+            fn = getattr(before_ollama, "deferred", None)
+            if fn:
+                await fn()
+            else:
+                await before_ollama()
+
+        ready = {"ollama": False}
 
         async def run():
             try:
@@ -807,6 +871,10 @@ class SetupJobs:
                             await self._install_comfyui(install_dir, tier, job, ev)
                             job["done"].append(cid)
                             if audit_fn: audit_fn("setup_install", {"id": cid, "dir": str(comfy_root(install_dir))}, "ok")
+                        elif before_ollama and item["kind"] in ("engine", "ollama_model"):
+                            await ollama_component(cid, item)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "dir": install_dir}, "ok")
                         else:
                             # Ollama and ollama_model use existing /api/setup/* wizard endpoints
                             job["done"].append(cid)

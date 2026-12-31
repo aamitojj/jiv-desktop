@@ -75,6 +75,11 @@ try:
                           body='{"ok": false, "error": "Mocked install stopped"}')
         pg.route("**/api/setup/center/safety", fake_install)
         pg.locator("#mdMsg .md-install-safety").click()
+        pg.wait_for_selector("#dvOverlay [data-dv-next]", timeout=10000)
+        assert len(clicked) == 0
+        pg.click("#dvOverlay [data-dv-next]")
+        pg.wait_for_selector("#dvOverlay [data-dv-confirm]", timeout=10000)
+        pg.click("#dvOverlay [data-dv-confirm]")
         pg.wait_for_function("() => document.querySelector('#mdMsg .md-safety-status').textContent.includes('Mocked install stopped')")
         assert len(clicked) == 1
         pg.unroute("**/api/setup/center/safety")

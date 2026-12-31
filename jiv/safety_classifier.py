@@ -42,6 +42,18 @@ def classifier_dir(install_dir):
 
 
 def comfy_python(install_dir):
+    py = _local_comfy_python(install_dir)
+    if py:
+        return py
+    from .drives import other_media_dirs
+    for other in other_media_dirs(install_dir):
+        py = _local_comfy_python(other)
+        if py:
+            return py
+    return None
+
+
+def _local_comfy_python(install_dir):
     root = Path(install_dir) / "ComfyUI"
     for c in (root / "python_embeded" / "python.exe", root / "python_embedded" / "python.exe",
               root / ".venv" / "Scripts" / "python.exe", root / ".venv" / "bin" / "python",
@@ -52,7 +64,24 @@ def comfy_python(install_dir):
     return None
 
 
+def _classifier_location(install_dir):
+    """Use the classifier in this folder, or reuse a ready one from a previous folder if this folder has none."""
+    if not install_dir:
+        return install_dir
+    if classifier_dir(install_dir).exists():
+        return install_dir
+    from .drives import other_media_dirs
+    for other in other_media_dirs(install_dir):
+        if classifier_dir(other).exists() and _status_local(other)["ready"]:
+            return other
+    return install_dir
+
+
 def status(install_dir):
+    return _status_local(_classifier_location(install_dir))
+
+
+def _status_local(install_dir):
     """Fast file-level status. ensure() additionally loads and exercises the models."""
     if not install_dir:
         return {"ready": False, "reason": "The local safety classifier is not installed."}
@@ -187,6 +216,7 @@ def _read(w, timeout):
 
 def request(install_dir, payload=None):
     with _LOCK:
+        install_dir = _classifier_location(install_dir)
         st = status(install_dir)
         if not st["ready"]:
             raise ClassifierUnavailable(st["reason"])

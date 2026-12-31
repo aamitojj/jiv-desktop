@@ -109,6 +109,8 @@
     const ids = recommended ? [] : [...document.querySelectorAll(".sc-chk:checked")].map(x => x.dataset.id);
     const r = await api("/api/setup/center/install", { method: "POST", body: { install_dir: idir, recommended, items: ids } });
     const host = $("#scProg");
+    if (!host) return;
+    if (r.cancelled) { host.innerHTML = '<div class="muted small">Installation cancelled. Nothing was downloaded.</div>'; return; }
     if (!r.ok) { host.innerHTML = `<div class="md-err">${esc(r.error || "Install could not start")}</div>`; return; }
     pollInstall(r.job.id);
   }
@@ -144,8 +146,12 @@
   }
 
   async function autoInstallSetupSafety(idir) {
+    // Ask once per session; the manual Install safety check button remains available.
+    if (window._jivAskedSafety) return;
+    window._jivAskedSafety = true;
     try {
       const r = await api("/api/setup/center/safety", {method: "POST", body: {install_dir: idir, automatic: true}});
+      if (r.cancelled) return;
       if (r.ok && $("#scProg")) pollInstall(r.job.id);
       else if (!r.ok && $("#scProg")) $("#scProg").innerHTML = `<div class="md-err">${esc(r.error || "Safety check install could not start")}</div>`;
     } catch (e) {
@@ -164,6 +170,7 @@
         const body = {};
         if (b.dataset.from === "setup" && $("#scDir")) body.install_dir = $("#scDir").value.trim();
         const r = await api("/api/setup/center/safety", {method: "POST", body});
+        if (r.cancelled) { say("Installation cancelled. Nothing was downloaded."); b.disabled = false; return; }
         if (!r.ok) throw new Error(r.error || "Safety check install could not start.");
         const timer = setInterval(async () => {
           if (!b.isConnected) { clearInterval(timer); return; }
@@ -200,6 +207,7 @@
       try {
         const body = { enhancer: b.dataset.enh === "1", only_enhancer: b.dataset.onlyEnh === "1" };
         const r = await api("/api/setup/center/faceswap", { method: "POST", body });
+        if (r.cancelled) { say("Installation cancelled. Nothing was downloaded."); b.disabled = false; return; }
         if (!r.ok) throw new Error(r.error || "Face Swap installation could not start.");
         const timer = setInterval(async () => {
           if (!b.isConnected) { clearInterval(timer); return; }

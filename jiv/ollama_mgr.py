@@ -67,7 +67,12 @@ def find_binary():
     cands = []
     if IS_WIN:
         la = os.environ.get("LOCALAPPDATA", "")
-        cands = [os.path.join(la, "Programs", "Ollama", "ollama.exe"), r"C:\Program Files\Ollama\ollama.exe"]
+        from . import ollama_location as _OL
+        if _OL.CFG["c"] is not None:
+            saved = _OL.CFG["c"].get("ollama_program_dir") or ""
+            if saved:
+                cands.append(os.path.join(saved, "ollama.exe"))
+        cands += [os.path.join(la, "Programs", "Ollama", "ollama.exe"), r"C:\Program Files\Ollama\ollama.exe"]
     elif INSTALL_MODE == "mac":
         app = mac_app_path()
         cands = ([str(app / "Contents" / "Resources" / "ollama")] if app else []) + \
@@ -93,7 +98,13 @@ async def status(url):
 
 async def ensure_running(url, wait=25):
     if await version(url): return True, "already running"
-    if INSTALL_MODE == "mac" and IS_MAC and mac_app_path():
+    from . import ollama_location as OL
+    chosen = OL.configured()
+    if chosen:
+        # Never silently fall back to another drive if the chosen drive is disconnected.
+        if not Path(chosen).is_dir():
+            return False, f"The chosen Ollama model folder {chosen} is unavailable. Connect that drive or choose another drive."
+    if INSTALL_MODE == "mac" and IS_MAC and mac_app_path() and not chosen:
         subprocess.run(["open", "-g", "-a", str(mac_app_path())])          # menu-bar app starts the server
         for _ in range(wait * 4):
             await asyncio.sleep(0.25)
@@ -103,6 +114,8 @@ async def ensure_running(url, wait=25):
     env = dict(os.environ)
     host = url.split("://", 1)[-1].rstrip("/")
     env["OLLAMA_HOST"] = host
+    if chosen:
+        env["OLLAMA_MODELS"] = chosen
     try:   # 1.10.0: GPU choice from Settings, only for an Ollama server that Jiv starts itself
         from . import devices as _DV
         from .config import Config as _Cfg
@@ -111,7 +124,8 @@ async def ensure_running(url, wait=25):
     kw = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env)
     if IS_WIN: kw["creationflags"] = 0x08000000 | 0x00000008  # no window, detached
     else: kw["start_new_session"] = True
-    subprocess.Popen([b, "serve"], **kw)
+    proc = subprocess.Popen([b, "serve"], **kw)
+    OL.record(proc, url, env.get("OLLAMA_MODELS") or str(Path.home() / ".ollama" / "models"))
     for _ in range(wait * 4):
         await asyncio.sleep(0.25)
         if await version(url): return True, "started 'ollama serve'"
@@ -130,8 +144,14 @@ async def _download(j, url, dest):
 
 async def _run_proc(j, args, shell=False):
     log(j, "$ " + (args if isinstance(args, str) else " ".join(args)))
-    if shell: p = await asyncio.create_subprocess_shell(args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **NOWIN)
-    else: p = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **NOWIN)
+    kw = dict(NOWIN)
+    if j.get("install_dir"):
+        from . import ollama_location as OL
+        env = dict(os.environ)
+        env["OLLAMA_MODELS"] = OL.target(j["install_dir"])
+        kw["env"] = env
+    if shell: p = await asyncio.create_subprocess_shell(args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **kw)
+    else: p = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **kw)
     j["_proc"] = p
     async for line in p.stdout:
         t = line.decode("utf-8", "replace").strip()
@@ -148,7 +168,21 @@ async def install_job(j, url, method="installer"):
             log(j, f"Downloading {INSTALLER_URL}"); await _download(j, INSTALLER_URL, dest)
             if not IS_WIN: os.chmod(dest, 0o700)
             log(j, "Running installer silently…")
-            rc = await _run_proc(j, [str(dest), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
+            args = [str(dest), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
+            if j.get("install_dir"):
+                program = str(Path(j["install_dir"]) / "Ollama")
+                args.append("/DIR=" + program)
+                from . import ollama_location as OL
+                if IS_WIN:
+                    OL.config().update({"ollama_program_dir": program, "ollama_models_dir": OL.target(j["install_dir"])})
+                    # The Windows installer launches the tray app itself; persist the user's explicit choice for it.
+                    try:
+                        import winreg
+                        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                            winreg.SetValueEx(k, "OLLAMA_MODELS", 0, winreg.REG_SZ, OL.target(j["install_dir"]))
+                    except OSError as e:
+                        log(j, f"Could not save the Windows user environment variable: {e}")
+            rc = await _run_proc(j, args)
             if rc != 0:
                 log(j, f"Silent install returned {rc}; opening the normal installer — please follow its steps.")
                 rc = await _run_proc(j, [str(dest)])
@@ -176,6 +210,16 @@ async def install_job(j, url, method="installer"):
             await asyncio.sleep(0.5)
         ok, msg = await ensure_running(url); log(j, msg)
         if not ok: raise RuntimeError(msg)
+        if j.get("install_dir"):
+            from . import ollama_location as OL
+            dest = OL.target(j["install_dir"])
+            st = await OL.status(url)
+            if st["mode"] == "user" and not (st["verified"] and OL.same(st["current"], dest)):
+                if not (IS_WIN and OL.configured() and OL.same(OL.configured(), dest) and method == "installer"):
+                    raise RuntimeError(
+                        f"Ollama was installed and started outside Jiv's control. Set OLLAMA_MODELS to {dest} and restart Ollama. "
+                        + " | ".join(OL.instructions(dest)))
+            log(j, f"Ollama model folder: {dest}")
         j["percent"] = 100.0; j["status"] = "done"; log(j, "Ollama is installed and running ✓")
     except asyncio.CancelledError:
         p = j.get("_proc")
