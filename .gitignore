@@ -1,6 +1,8 @@
 # Python
 __pycache__/
 *.py[cod]
+# 1.18.1: the vendored Windows cffi backend is a .pyd and must ship with the app
+!vendor/**/*.pyd
 .venv/
 venv/
 env/

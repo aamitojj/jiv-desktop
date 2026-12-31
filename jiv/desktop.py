@@ -26,8 +26,130 @@ WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 WEBVIEW2_BOOTSTRAP = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
 
-def log(msg):
-    print(f"[desktop] {msg}", flush=True)
+LOG_MAX_BYTES = 1_000_000
+
+# Why the native window was not used, for the in-app banner (1.18.1).
+STATUS = {
+    "mode": "starting",        # starting | window | browser | fallback | none
+    "fallback": False,         # True only when the app window was tried and failed
+    "reason": "",
+    "detail": "",
+    "webview2_missing": False,
+    "setting": "window",
+}
+RETRY = {"requested": False}
+_SERVER = {"server": None}
+
+
+def log_path():
+    return data_dir() / "logs" / "desktop.log"
+
+
+def log(msg, exc=None):
+    """Print, and also append to <data dir>/logs/desktop.log (pythonw has no console, so this is the persistent record)."""
+    line = f"[desktop] {msg}"
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
+    try:
+        import traceback
+        p = log_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if p.exists() and p.stat().st_size > LOG_MAX_BYTES:
+                os.replace(p, p.with_name("desktop.log.1"))
+        except OSError:
+            pass
+        text = time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n"
+        if exc is not None:
+            text += "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(text)
+    except Exception:
+        pass
+
+
+def set_status(**kw):
+    STATUS.update(kw)
+    try:
+        (data_dir() / "desktop-status.json").write_text(json.dumps(STATUS), "utf-8")
+    except Exception:
+        pass
+
+
+def public_status():
+    d = dict(STATUS)
+    d["log"] = str(log_path())
+    d["platform"] = sys.platform
+    return d
+
+
+def bind_server(server):
+    _SERVER["server"] = server
+
+
+def request_retry_window():
+    """Ask the launcher loop to stop serving in the browser and start Jiv again in app-window mode."""
+    RETRY["requested"] = True
+    srv = _SERVER["server"]
+    if srv is not None:
+        srv.should_exit = True
+    log("retry in app window requested")
+
+
+def unblock_windows_files():
+    """Remove the Mark-of-the-Web (Zone.Identifier) from bundled .NET/WebView2 DLLs.
+    Files extracted from a downloaded zip keep the mark, and .NET refuses to load a marked
+    Python.Runtime.dll ('Failed to resolve Python.Runtime.Loader.Initialize'), which drops Jiv into the browser."""
+    if sys.platform != "win32":
+        return 0
+    here = Path(__file__).resolve().parent.parent
+    roots = [here / "vendor" / "win32", here / "webview"]
+    site_roots = []
+    for entry in list(sys.path):
+        if entry and str(entry).lower().replace("/", "\\").endswith("site-packages"):
+            site_roots.append(Path(entry))
+    n = 0
+    seen = set()
+    files = []
+    for root in roots + [r / "pythonnet" for r in site_roots] + [r / "clr_loader" for r in site_roots] + [r / "webview" for r in site_roots]:
+        try:
+            if not root.exists():
+                continue
+        except OSError:
+            continue
+        for dp, _dns, fns in os.walk(root):
+            for fn in fns:
+                if fn.lower().endswith((".dll", ".pyd", ".exe")):
+                    files.append(Path(dp) / fn)
+    for r in site_roots:
+        files += list(r.glob("_cffi_backend*.pyd"))
+    for f in files:
+        key = str(f).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            os.remove(str(f) + ":Zone.Identifier")
+            n += 1
+        except OSError:
+            pass
+    if n:
+        log(f"unblocked {n} downloaded DLL/PYD file(s) (Mark of the Web removed)")
+    return n
+
+
+def prepare_pythonnet():
+    """Help pythonnet find the Python DLL (embedded Python) ."""
+    if sys.platform != "win32":
+        return
+    try:
+        dll = Path(sys.base_prefix) / f"python{sys.version_info[0]}{sys.version_info[1]}.dll"
+        if dll.exists() and not os.environ.get("PYTHONNET_PYDLL"):
+            os.environ["PYTHONNET_PYDLL"] = str(dll)
+    except Exception:
+        pass
 
 
 def choose_ui(args_no_browser=False, args_browser=False, setting="window", webview_available=None):
@@ -333,17 +455,40 @@ def _guard_navigation(window, local_origin):
         log(f"navigation guard unavailable: {e}")
 
 
+def _tb(e):
+    import traceback
+    return "".join(traceback.format_exception(type(e), e, e.__traceback__))[-4000:]
+
+
 def run_window(url, server, setup_hash=""):
     """Open the native window. Returns True if the window ran, False if the caller should fall back."""
+    if sys.platform == "win32":
+        try:
+            unblock_windows_files()
+        except Exception as e:
+            log(f"could not unblock bundled DLLs: {e}", e)
+        prepare_pythonnet()
+
     try:
         import webview
     except Exception as e:
-        log(f"pywebview is not available: {e}")
+        log(f"pywebview is not available: {e}", e)
+        set_status(reason=f"pywebview could not be imported: {e}", detail=_tb(e))
         return False
 
-    if sys.platform == "win32" and not install_webview2():
-        log("WebView2 runtime is not installed and could not be installed")
-        return False
+    if sys.platform == "win32":
+        try:
+            import clr  # noqa: F401  pythonnet loads the .NET runtime used by the WebView2 window
+            log("pythonnet loaded")
+        except Exception as e:
+            log(f"pythonnet (clr) failed to load: {e}", e)
+            set_status(reason=f"pythonnet/.NET could not be loaded: {e}", detail=_tb(e))
+            return False
+        if not install_webview2():
+            log("WebView2 runtime is not installed and could not be installed")
+            set_status(reason="Microsoft Edge WebView2 Runtime is not installed and could not be installed automatically",
+                       webview2_missing=True)
+            return False
 
     import logging
     logging.getLogger("pywebview").setLevel(logging.CRITICAL)  # missing GTK/Qt probes are reported below instead
@@ -406,7 +551,8 @@ def run_window(url, server, setup_hash=""):
     try:
         webview.start(gui=gui, icon=icon_path(), private_mode=False, storage_path=str(data_dir() / "webview"))
     except Exception as e:
-        log(f"native window failed: {e}")
+        log(f"native window failed: {e}", e)
+        set_status(reason=f"the app window failed to start: {e}", detail=_tb(e))
         control.stop()
         clear_instance()
         return False

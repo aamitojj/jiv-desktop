@@ -2,6 +2,11 @@
 
 Your own AI agent for **Windows and macOS** (Linux works too). Jiv runs on your PC, connects to any open-source AI (Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, or cloud services like OpenRouter, Groq and Together), chats with you like a modern assistant, uses tools on your computer **only with your permission**, and can create and manage more agents when you ask.
 
+## What's new in v1.18.1
+- **App window diagnostics:** if Jiv opens in the browser instead of its own window, the reason and traceback are saved in `logs/desktop.log` in the data folder, and a banner shows the reason with **Retry in app window**. If WebView2 is missing, the banner also offers **Install WebView2**.
+- **Downloaded DLLs unblocked:** Jiv removes the Windows Mark of the Web from its bundled pythonnet and WebView2 DLLs, which can otherwise stop the app window from loading.
+- **Restarts after updates reopen the app window** unless Settings → Open in is Browser.
+
 ## What's new in v1.18.0
 - **Jarvis holographic HUD theme (new default):** deep navy-black canvas with luminous cyan (`#00d8ff`) lines, subtle holographic grid & scanlines, thin corner-bracketed panels, and locally bundled Orbitron, Chakra Petch & JetBrains Mono fonts (SIL OFL 1.1, no CDN). Existing users who already picked a theme keep their saved choice; switch anytime between **Jarvis (default)**, **Red HUD**, and **Light** in **Settings → Theme** (or via the sidebar theme toggle).
 - **Interactive Arc-Reactor style Orb:** centerpiece holographic orb on the chat home screen plus a compact orb in the top bar. Shows live states — **idle** (breathing glow), **listening** (reacts in real time to mic audio level), **thinking** (spinning concentric rings), and **speaking** (pulses with TTS output). Clicking either orb starts/stops voice listening, just like the mic button.

@@ -112,6 +112,32 @@ async def settings(req: Request):
     if "search_cache_ttl" in d: d["search_cache_ttl"] = max(0, min(86400, int(float(d["search_cache_ttl"] or 3600))))
     cfg.update(d); return cfg.public()
 
+@app.get("/api/desktop/status")
+async def desktop_status():
+    """1.18.1: whether this launch is the app window or the browser, and why the window was not used."""
+    from . import desktop
+    return desktop.public_status()
+
+@app.post("/api/desktop/retry-window")
+async def desktop_retry_window():
+    """Restart Jiv in its own app window (the 'Retry in app window' button)."""
+    from . import desktop
+    if not os.environ.get("JIV_LAUNCH") and not os.environ.get("JIV_PORT"):
+        raise HTTPException(400, "This Jiv was not started by its launcher, so it cannot restart itself.")
+    desktop.request_retry_window()
+    return {"ok": True, "message": "Restarting Jiv in the app window..."}
+
+@app.post("/api/desktop/install-webview2")
+async def desktop_install_webview2():
+    """Download and silently install the Microsoft Edge WebView2 Runtime, then restart in the app window."""
+    from . import desktop
+    ok = await asyncio.get_running_loop().run_in_executor(None, desktop.install_webview2)
+    desktop.log(f"WebView2 install requested from the banner: {'installed' if ok else 'failed'}")
+    if ok:
+        desktop.request_retry_window()
+        return {"ok": True, "installed": True, "message": "WebView2 is installed. Restarting Jiv in the app window..."}
+    return {"ok": False, "installed": False, "message": "WebView2 could not be installed. Check the internet connection, or install the Evergreen WebView2 Runtime from Microsoft, then click Retry in app window."}
+
 @app.get("/api/fallback")
 async def fallback_status():
     """Which INSTALLED model would answer if the selected one fails technically (read-only; never downloads)."""
