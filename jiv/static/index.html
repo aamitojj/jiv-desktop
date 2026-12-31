@@ -1,23 +1,25 @@
 <!doctype html>
-<html lang="en" data-theme="jarvis">
+<html lang="en" data-theme="ivory">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="jiv-token" content="__JIV_TOKEN__">
 <title>Jiv Desktop</title>
-<link rel="icon" type="image/png" href="/static/favicon-cyan.png">
+<link rel="icon" type="image/png" href="/static/favicon-ivory.png">
 <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
-<meta name="theme-color" content="#030812">
+<meta name="theme-color" content="#FAF9F6">
 <link rel="preload" href="/static/fonts/chakrapetch-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/orbitron.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="preload" href="/static/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/jarvis.css">
+<link rel="stylesheet" href="/static/ivory.css">
 </head>
 <body>
-<div id="boot" aria-hidden="true"><div class="boot-box"><img class="boot-j" src="/static/icon-cyan.png" alt="">
+<div id="boot" aria-hidden="true"><div class="boot-box"><img class="boot-j" src="/static/icon-ivory.png" alt="">
   <div class="boot-lines"><div>JIV//CORE <b>v__JIV_VERSION__</b></div><div>&gt; scanning local models ........ <i>OK</i></div><div>&gt; permissions + audit log ...... <i>ARMED</i></div><div>&gt; trading module ............... <i>ANALYSIS ONLY</i></div><div>&gt; link established <span class="boot-cur">▮</span></div><div class="boot-skip">Click or press any key to skip</div></div></div></div>
 <div id="app">
   <aside id="sidebar">
-    <div class="brand"><img src="/static/icon-cyan.png" alt=""><span>JIV<em>//</em>DESKTOP</span></div>
+    <div class="brand"><img src="/static/icon-ivory.png" alt=""><span>JIV<em>//</em>DESKTOP</span></div>
     <button id="newChat" class="primary wide"><svg class="jic"><use href="#i-plus"/></svg> New chat</button>
     <div class="sec-title">Agents <button id="addAgent" class="icon" title="New agent" aria-label="New agent"><svg class="jic"><use href="#i-plus"/></svg></button></div>
     <div id="agents"></div>
@@ -47,6 +49,7 @@
       <div class="hstack"><button id="exportChat" class="ghost" title="Export this chat as Markdown (Ctrl+Shift+E)"><svg class="jic"><use href="#i-down"/></svg> Export</button><span id="trBadge" class="hidden"></span><span id="updNotice" class="hidden"></span><span id="wakeIndicator" class="badge voice-wake-badge hidden" role="status" title="Wake word listening is active locally"><svg class="jic"><use href="#i-wake"/></svg> Mic live · Hey Jiv</span><span id="connStatus" class="muted"></span></div>
     </header>
     <div id="connBanner" class="hidden" role="alert"></div>
+    <div id="ivoryNotice" class="ivory-notice hidden" role="status"></div>
     <div id="tips" class="tips hidden"><b><svg class="jic"><use href="#i-bulb"/></svg> Tips for small models:</b> say exactly what you want (topic, how many, level, format) ·
       one task per message · for more than ~20 items use <svg class="jic"><use href="#i-bolt"/></svg> Batch · press <svg class="jic"><use href="#i-refresh"/></svg> Regenerate or <svg class="jic"><use href="#i-edit"/></svg> Edit if an answer is off · <svg class="jic"><use href="#i-thumbup"/></svg>/<svg class="jic"><use href="#i-thumbdown"/></svg> teach Jiv
       <button class="icon" data-closetips="1" title="Hide tips"><svg class="jic"><use href="#i-x"/></svg></button></div>

@@ -20,7 +20,9 @@ DEFAULTS = {
     "api_key": "",
     "model": "",
     "temperature": 0.7,
-    "theme": "jarvis",           # 1.18.0: jarvis (default) | dark (Red HUD) | light
+    "theme": "ivory",           # 1.19.0: ivory (default) | jarvis | dark | light
+    "ivory_migrated": False,
+    "ivory_notice_pending": False,
     "reduce_effects": False,     # 1.18.0: GPU-cheap mode (disables animations/scanlines/blur)
     "butler_greeting": True,     # 1.18.0: toggleable butler greeting ("Good morning, sir.")
     "form_of_address": "sir",    # 1.18.0: editable form of address for butler greeting
@@ -170,11 +172,20 @@ class Config:
     def __init__(self):
         self.path = data_dir() / "config.json"
         self.data = dict(DEFAULTS)
-        if self.path.exists():
+        existed = self.path.exists()
+        if existed:
             try:
                 self.data.update(json.loads(self.path.read_text("utf-8")))
             except Exception:
                 pass
+            if not self.data.get("ivory_migrated"):
+                # 1.19.0: switch existing users to the new Ivory soft theme once, with a one-time notice.
+                self.data["theme"] = "ivory"
+                self.data["ivory_migrated"] = True
+                self.data["ivory_notice_pending"] = True
+        else:
+            self.data["ivory_migrated"] = True
+            self.data["ivory_notice_pending"] = False
         self.save()
 
     def get(self, k, d=None):

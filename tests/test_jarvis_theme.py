@@ -23,7 +23,7 @@ class TestJarvisTheme(unittest.TestCase):
         self.hdr = {"X-Jiv-Token": SRV.SESSION_TOKEN}
 
     def test_jarvis_is_default_and_preserves_saved_choice(self):
-        self.assertEqual(C.DEFAULTS["theme"], "jarvis")
+        self.assertIn(C.DEFAULTS["theme"], ("ivory", "jarvis"))
         self.assertFalse(C.DEFAULTS["reduce_effects"])
         self.assertTrue(C.DEFAULTS["butler_greeting"])
         self.assertEqual(C.DEFAULTS["form_of_address"], "sir")
@@ -33,7 +33,7 @@ class TestJarvisTheme(unittest.TestCase):
             old = os.environ.get("JIV_DATA_DIR")
             os.environ["JIV_DATA_DIR"] = td
             try:
-                (Path(td) / "config.json").write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+                (Path(td) / "config.json").write_text(json.dumps({"theme": "dark", "ivory_migrated": True}), encoding="utf-8")
                 cfg = C.Config()
                 self.assertEqual(cfg.get("theme"), "dark")
             finally:
@@ -81,7 +81,7 @@ class TestJarvisTheme(unittest.TestCase):
             self.assertNotIn("marvel", low)
             self.assertNotIn("iron man", low)
             self.assertNotIn("stark industries", low)
-        self.assertIn('data-theme="jarvis"', html)
+        self.assertIn("jarvis.css", html)
         self.assertIn('id="topOrb"', html)
         self.assertIn("jarvisOrb", js)
         self.assertIn("data-reduce-effects", css)

@@ -21,8 +21,17 @@ const agent = () => S.state.agents.find(a => a.id === S.agentId) || S.state.agen
 async function refresh() {
   S.state = await api("/api/state");
   if (!S.agentId || !S.state.agents.find(a => a.id === S.agentId)) S.agentId = S.state.agents[0].id;
-  const _th = S.state.config.theme || "jarvis";
+  const _th = S.state.config.theme || "ivory";
   if (window.JivJarvis) JivJarvis.applyTheme(_th, !!S.state.config.reduce_effects); else document.documentElement.dataset.theme = _th;
+  const _in = $("#ivoryNotice");
+  if (_in) {
+    if (S.state.config.ivory_notice_pending && _th === "ivory") {
+      _in.classList.remove("hidden");
+      _in.innerHTML = '<span class="ivory-dot"></span><span class="ivory-msg"><b>New look: Ivory</b> — change anytime in Settings → Theme.</span><button type="button" class="ghost" id="ivoryGoSettings">Settings</button><button type="button" class="ghost" id="ivoryDismiss">Got it</button>';
+      $("#ivoryGoSettings").onclick = () => { api("/api/settings", { method: "POST", body: { ivory_notice_pending: false } }).catch(() => {}); _in.classList.add("hidden"); openSettings(); };
+      $("#ivoryDismiss").onclick = () => { api("/api/settings", { method: "POST", body: { ivory_notice_pending: false } }).catch(() => {}); _in.classList.add("hidden"); };
+    } else { _in.classList.add("hidden"); }
+  }
   if (window.jivIcons && jivIcons.setStyle) jivIcons.setStyle(S.state.config.icon_style || "3d");
   renderSidebar(); renderTop(); renderTips();
   api("/api/updates").then(u => { const n = $("#updNotice"); const st = u.state || {};
@@ -332,7 +341,7 @@ async function openSettings() {
   <div class="row"><label>Always allowed</label><div id="s_aa">${(c.always_allow || []).map(t => `<span class="chip">${esc(t)}<button data-rmaa="${esc(t)}" title="Remove">✕</button></span>`).join("") || '<span class="muted">Nothing — every change asks first (recommended)</span>'}</div></div>
   <h3>You</h3>
   <div class="row"><label>Your name</label><input id="s_user" value="${esc(c.user_name)}"></div>
-  <div class="row"><label>Theme</label><select id="s_theme"><option value="jarvis" ${(c.theme || "jarvis") === "jarvis" ? "selected" : ""}>Jarvis (default)</option><option value="dark" ${c.theme === "dark" ? "selected" : ""}>Red HUD</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
+  <div class="row"><label>Theme</label><select id="s_theme"><option value="ivory" ${(c.theme || "ivory") === "ivory" ? "selected" : ""}>Ivory (default)</option><option value="jarvis" ${c.theme === "jarvis" ? "selected" : ""}>Jarvis</option><option value="dark" ${c.theme === "dark" ? "selected" : ""}>Red HUD</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
   <div class="row"><label>Reduce effects</label><label class="hstack"><input type="checkbox" id="s_reduce" style="width:auto" ${c.reduce_effects ? "checked" : ""}> Disable HUD scanlines, ring animations &amp; glow (GPU-cheap mode)</label></div>
   <div class="row"><label>Butler greeting</label><div class="hstack" style="gap:10px;flex-wrap:wrap"><label class="hstack"><input type="checkbox" id="s_butler" style="width:auto" ${c.butler_greeting !== false ? "checked" : ""}> Use butler tone ("Good morning, sir.")</label><input id="s_addr" style="width:140px" placeholder="Address (e.g. sir)" value="${esc(c.form_of_address !== undefined ? c.form_of_address : "sir")}" aria-label="Form of address"></div></div>
   <div class="row"><label>Icon style</label><select id="s_icons"><option value="3d" ${(c.icon_style || "3d") === "3d" ? "selected" : ""}>3D (default)</option><option value="line" ${c.icon_style === "line" ? "selected" : ""}>Line</option></select></div>
@@ -428,7 +437,7 @@ $("#newChat").onclick = () => openConv(null);
 $("#addAgent").onclick = () => openAgent(null);
 $("#openUpdates").onclick = () => openUpdates(); $("#updNotice").onclick = () => openUpdates();
 $("#openSettings").onclick = openSettings; $("#openModels").onclick = () => openModels(); $("#openAudit").onclick = openAudit;
-$("#toggleTheme").onclick = async () => { const cur = S.state.config.theme || "jarvis"; const next = cur === "jarvis" ? "dark" : "jarvis"; await api("/api/settings", { method: "POST", body: { theme: next } }); await refresh(); if (!S.convId) emptyState(); };
+$("#toggleTheme").onclick = async () => { const order = ["ivory", "jarvis", "dark", "light"]; const cur = S.state.config.theme || "ivory"; const next = order[(order.indexOf(cur) + 1) % order.length]; await api("/api/settings", { method: "POST", body: { theme: next } }); await refresh(); if (!S.convId) emptyState(); };
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.classList.contains("copy")) { navigator.clipboard.writeText(t.nextElementSibling.textContent); t.textContent = "Copied"; setTimeout(() => t.textContent = "Copy", 1200); return; }

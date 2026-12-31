@@ -98,7 +98,8 @@ async def settings(req: Request):
     if "model" in d and not str(d.get("model") or "").strip(): d.pop("model")   # never wipe the model with an empty pick
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
     if "icon_style" in d and d.get("icon_style") not in ("3d", "line"): d.pop("icon_style")
-    if "theme" in d and d.get("theme") not in ("jarvis", "dark", "light"): d.pop("theme")
+    if "theme" in d and d.get("theme") not in ("ivory", "jarvis", "dark", "light"): d.pop("theme")
+    if "ivory_notice_pending" in d: d["ivory_notice_pending"] = bool(d["ivory_notice_pending"])
     if "form_of_address" in d: d["form_of_address"] = str(d.get("form_of_address") or "").strip()[:40]
     if "open_in" in d and d.get("open_in") not in ("window", "browser"): d.pop("open_in")
     if "fallback_models" in d:
@@ -316,6 +317,51 @@ async def upload_file(req: Request):
     _base, _key, model = runner.conn(db.main_agent())
     meta["vision"] = UPL.is_vision_model(model)
     return meta
+
+@app.post("/api/uploads/{uid}/unlock")
+async def upload_unlock(uid: str, req: Request):
+    d = await req.json()
+    pwd = str(d.get("password") or "")
+    if not pwd: raise HTTPException(400, "Password is required.")
+    try: meta = await asyncio.to_thread(UPL.unlock, uid, pwd)
+    except ValueError as e: raise HTTPException(400, str(e))
+    _base, _key, model = runner.conn(db.main_agent())
+    meta["vision"] = UPL.is_vision_model(model)
+    return meta
+
+@app.get("/api/uploads/{uid}/search")
+async def upload_search(uid: str, q: str = "", top_k: int = 3):
+    m = UPL.get(uid)
+    if not m: raise HTTPException(404, "not found")
+    hits = UPL.retrieve(m, q, top_k=max(1, min(8, int(top_k or 3))))
+    return {"id": uid, "name": m["name"], "query": q, "chunks": hits, "total_chunks": m.get("chunk_count", 0)}
+
+@app.get("/api/uploads/capabilities")
+async def upload_capabilities():
+    from . import file_reader as FR
+    return {"ocr": FR.ocr_status(), "max_upload_bytes": FR.MAX_UPLOAD,
+            "limits": {"max_files": FR.MAX_ARCHIVE_FILES, "max_uncompressed": FR.MAX_ARCHIVE_UNCOMPRESSED,
+                       "max_ratio": FR.MAX_ARCHIVE_RATIO, "max_depth": FR.MAX_ARCHIVE_DEPTH}}
+
+@app.post("/api/uploads/install-ocr")
+async def upload_install_ocr(req: Request):
+    '''Optional local OCR engine install (rapidocr-onnxruntime) gated by explicit approval + drive choice.'''
+    d = await req.json()
+    if not d.get("approved"):
+        db.audit("user", "install_ocr", {}, "denied"); raise HTTPException(400, "Needs your approval first.")
+    choice, err = _resolve_drive(d, "media", need_gb=0.4)
+    if err: raise HTTPException(400, err)
+    target_dir = Path(choice["folder"]) / "ocr_pkg"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    db.audit("user", "install_ocr", {"dir": str(target_dir)}, "allowed")
+    cmd = [UP.console_python(), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+           "--prefer-binary", "--target", str(target_dir), "rapidocr-onnxruntime"]
+    r = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise HTTPException(500, f"OCR install failed: {(r.stderr or r.stdout)[-300:]}")
+    if str(target_dir) not in sys.path: sys.path.insert(0, str(target_dir))
+    from . import file_reader as FR
+    return {"ok": True, "dir": str(target_dir), "ocr": FR.ocr_status()}
 
 @app.get("/api/uploads/{uid}/raw")
 async def upload_raw(uid: str):

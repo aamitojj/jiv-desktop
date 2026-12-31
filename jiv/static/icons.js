@@ -133,9 +133,9 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
 // Jiv 1.16.0: optional 3D icon images. Line SVGs stay in the sprite and are the fallback.
 (function () {
   let style = "3d";
-  let iconTheme = document.documentElement.dataset.theme || "jarvis";
+  let iconTheme = document.documentElement.dataset.theme || "ivory";
   const known = new Set(Object.keys(JIV_ICONS));
-  function baseDir() { return iconTheme === "jarvis" ? "/static/icons3d-cyan" : "/static/icons3d"; }
+  function baseDir() { return iconTheme === "jarvis" ? "/static/icons3d-cyan" : iconTheme === "ivory" ? "/static/icons3d-ivory" : "/static/icons3d"; }
   function srcFor(name, px) {
     const size = px <= 28 ? 24 : px <= 56 ? 48 : px <= 84 ? 72 : 96;
     return `${baseDir()}/${name}-${size}.webp`;
@@ -182,7 +182,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       scope.querySelectorAll("img.jic3d").forEach(restore);
     }
     document.querySelectorAll(".brand img, .boot-j").forEach(img => {
-      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : "/static/icon.png") : "/static/icon.svg";
+      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : iconTheme === "ivory" ? "/static/icon-ivory.png" : "/static/icon.png") : "/static/icon.svg";
     });
   }
   function setStyle(next) {
@@ -191,7 +191,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     apply(document);
   }
   function setTheme(next) {
-    iconTheme = next || "jarvis";
+    iconTheme = next || "ivory";
     const dir = baseDir();
     document.querySelectorAll("img.jic3d").forEach(img => {
       const name = img.dataset.icon;
@@ -201,7 +201,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
     });
     document.querySelectorAll(".brand img, .boot-j").forEach(img => {
-      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : "/static/icon.png") : "/static/icon.svg";
+      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : iconTheme === "ivory" ? "/static/icon-ivory.png" : "/static/icon.png") : "/static/icon.svg";
     });
   }
   const prev = window.jivIcons || {};

@@ -394,20 +394,30 @@ def _force_dark_titlebar(window):
             handle = int(native.Handle.ToInt64())
         if not handle:
             return
-        value = ctypes.c_int(1)
         dwm = ctypes.windll.dwmapi
-        dwm.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
         try:
             from . import config as _C
-            th = (_C.Config().get("theme", "jarvis") or "jarvis").lower()
-            if th == "jarvis":
-                cap = ctypes.c_int(0x001B0D06)   # deep navy #060d1b (COLORREF 0x00BBGGRR)
-                brd = ctypes.c_int(0x00FFD800)   # cyan #00d8ff
+            th = (_C.Config().get("theme", "ivory") or "ivory").lower()
+            if th in ("ivory", "light"):
+                value = ctypes.c_int(0)          # light title bar on Windows 10/11
+                dwm.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+                cap = ctypes.c_int(0x00F6F9FA if th == "ivory" else 0x00E5E6E9)   # warm off-white #FAF9F6
+                txt = ctypes.c_int(0x001F1F1F)   # dark-grey text #1F1F1F
+                brd = ctypes.c_int(0x00DCE4E7)   # soft hairline #E7E4DC
+                dwm.DwmSetWindowAttribute(handle, 35, ctypes.byref(cap), ctypes.sizeof(cap))
+                dwm.DwmSetWindowAttribute(handle, 36, ctypes.byref(txt), ctypes.sizeof(txt))
+                dwm.DwmSetWindowAttribute(handle, 34, ctypes.byref(brd), ctypes.sizeof(brd))
             else:
-                cap = ctypes.c_int(0x000A0A0A)   # dark #0a0a0a
-                brd = ctypes.c_int(0x001A1AFF)   # red #ff1a1a
-            dwm.DwmSetWindowAttribute(handle, 35, ctypes.byref(cap), ctypes.sizeof(cap))
-            dwm.DwmSetWindowAttribute(handle, 34, ctypes.byref(brd), ctypes.sizeof(brd))
+                value = ctypes.c_int(1)          # dark title bar
+                dwm.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+                if th == "jarvis":
+                    cap = ctypes.c_int(0x001B0D06)   # deep navy #060d1b (COLORREF 0x00BBGGRR)
+                    brd = ctypes.c_int(0x00FFD800)   # cyan #00d8ff
+                else:
+                    cap = ctypes.c_int(0x000A0A0A)   # dark #0a0a0a
+                    brd = ctypes.c_int(0x001A1AFF)   # red #ff1a1a
+                dwm.DwmSetWindowAttribute(handle, 35, ctypes.byref(cap), ctypes.sizeof(cap))
+                dwm.DwmSetWindowAttribute(handle, 34, ctypes.byref(brd), ctypes.sizeof(brd))
         except Exception:
             pass
     except Exception as e:
@@ -518,7 +528,13 @@ def run_window(url, server, setup_hash=""):
     control.start()
     write_instance({"pid": os.getpid(), "control_port": control.port, "token": control.token, "mode": "window", "url": url})
 
-    kwargs = dict(width=geo["width"], height=geo["height"], min_size=MIN_SIZE, background_color="#030812", text_select=True)
+    try:
+        from . import config as _C
+        _th = (_C.Config().get("theme", "ivory") or "ivory").lower()
+    except Exception:
+        _th = "ivory"
+    _bg = "#FAF9F6" if _th == "ivory" else "#e9e6e5" if _th == "light" else "#030812" if _th == "jarvis" else "#0a0a0a"
+    kwargs = dict(width=geo["width"], height=geo["height"], min_size=MIN_SIZE, background_color=_bg, text_select=True)
     if geo["x"] is not None and geo["y"] is not None:
         kwargs["x"] = geo["x"]
         kwargs["y"] = geo["y"]

@@ -544,17 +544,30 @@ class Runner:
                 blocks = []
                 if i == last_user:
                     each = max(500, budget // max(1, len(docs)))
-                    blocks += [U.context_block(a, each) for a in docs]
+                    blocks += [U.context_block(a, each, query=content) for a in docs]
                 else:  # older turns: names only, to save context
                     blocks += [f"[Earlier attachment: {a['name']} (id {a['id']}) - use read_file to read it again]" for a in docs]
                 parts = []
+                if vision and i == last_user:
+                    import base64
+                    for a in docs:
+                        if a.get("kind") == "video":
+                            for fp in U.frame_paths(a)[:4]:
+                                parts.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(fp.read_bytes()).decode()}})
                 for a in imgs:
                     if vision and i == last_user and a["size"] <= 8 * 1024 * 1024:
                         import base64
                         parts.append({"type": "image_url", "image_url": {"url": f"data:{a['mime']};base64," + base64.b64encode(U.file_path(a).read_bytes()).decode()}})
                     else:
-                        blocks.append(f"[Image attached: {a['name']}. You cannot see images with the current model ({model}); say so, and suggest the user installs a "
-                                      f"vision model such as qwen2.5vl:3b or llava:7b in Manage models.]" if not vision else f"[Earlier image: {a['name']}]")
+                        if not vision:
+                            extra_img = ""
+                            ii = a.get("image_info") or {}
+                            if ii.get("width"): extra_img += f" Dimensions: {ii['width']}x{ii['height']} ({ii.get('format', '')})."
+                            if a.get("ocr_text"): extra_img += " Local OCR text:\n" + a["ocr_text"][:1200]
+                            blocks.append(f"[Image attached: {a['name']}.{extra_img} You cannot see images with the current model ({model}); say so, and suggest the user installs a "
+                                          f"vision model such as qwen2.5vl:3b or llava:7b in Manage models.]")
+                        else:
+                            blocks.append(f"[Earlier image: {a['name']}]")
                 textc = (content + "\n\n" + "\n\n".join(blocks)).strip()
                 out.append({"role": "user", "content": [{"type": "text", "text": textc}] + parts if parts else textc})
             elif m["role"] == "assistant":

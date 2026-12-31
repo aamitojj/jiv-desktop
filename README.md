@@ -2,6 +2,10 @@
 
 Your own AI agent for **Windows and macOS** (Linux works too). Jiv runs on your PC, connects to any open-source AI (Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, or cloud services like OpenRouter, Groq and Together), chats with you like a modern assistant, uses tools on your computer **only with your permission**, and can create and manage more agents when you ask.
 
+## What's new in v1.19.0
+- **Ivory soft theme (new default):** warm off-white (`#FAF9F6`) interface with white rounded cards, hairline borders, locally bundled Inter font (SIL OFL 1.1, no CDN), centred chat column, floating pill composer, and light native Windows title bar — while keeping all icons, the J emblem, and the animated arc-reactor orb + HUD telemetry in Jiv's live red techy Jarvis style. Existing users switch to Ivory once with a dismissible notice; **Jarvis**, **Red HUD**, and **Light** remain selectable in **Settings → Theme**.
+- **Universal safe offline file reading:** drag-and-drop or multi-select archives (`.zip`, `.7z`, `.rar`, `.tar.*`, nested up to depth 3), documents (`.pdf` with optional local OCR, `.docx`/`.doc`, `.odt`, `.rtf`, `.xlsx`/`.xls`/`.ods`/`.csv`/`.tsv`, `.pptx`/`.odp`, `.epub`, `.eml`/`.msg`, code/text/JSON/YAML/HTML), images (local vision models or metadata + optional OCR), audio & video (offline `faster-whisper` transcription + video keyframes), and unknown/binary files (magic bytes, SHA-256, hex/strings preview). Includes zip-bomb/zip-slip/symlink protection, encrypted archive/PDF password prompts, large-file chunking with local follow-up retrieval, and red 3D file chips with parse status.
+
 ## What's new in v1.18.1
 - **App window diagnostics:** if Jiv opens in the browser instead of its own window, the reason and traceback are saved in `logs/desktop.log` in the data folder, and a banner shows the reason with **Retry in app window**. If WebView2 is missing, the banner also offers **Install WebView2**.
 - **Downloaded DLLs unblocked:** Jiv removes the Windows Mark of the Web from its bundled pythonnet and WebView2 DLLs, which can otherwise stop the app window from loading.

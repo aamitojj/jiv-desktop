@@ -5,6 +5,7 @@ pydantic>=2
 cryptography>=42
 pypdf>=4.0
 openpyxl>=3.1
+rarfile>=4.2
 # 1.16.0 native window (pywebview 6.2.1, Edge WebView2 / WKWebView / GTK or Qt).
 # pywebview and its dependencies are vendored in the app folder (webview/, proxy_tools.py, bottle.py,
 # typing_extensions.py, vendor/win32/ for pythonnet, clr_loader, cffi and pycparser), so the NSIS build

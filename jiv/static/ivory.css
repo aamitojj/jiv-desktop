@@ -1,0 +1,664 @@
+/* Jiv 1.19.0 — "Ivory" Soft Redesign (default).
+   Warm off-white / ivory canvas (#FAF9F6) with crisp white cards, soft rounded corners (12-20px),
+   hairline borders, gentle shadows, Inter sans-serif, centred chat column, pill-shaped composer,
+   and live red techy Jarvis icons, logo, arc-reactor orb and HUD telemetry.
+   WCAG AA contrast: #1F1F1F on #FAF9F6 (>15:1), #61605A on #FAF9F6 (>5.9:1), #FFFFFF on #D41C24 (>5.4:1). */
+
+@font-face{font-family:"Inter";src:url(/static/fonts/inter-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Inter";src:url(/static/fonts/inter-500.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Inter";src:url(/static/fonts/inter-600.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Inter";src:url(/static/fonts/inter-700.woff2) format("woff2");font-weight:700;font-display:swap}
+
+[data-theme="ivory"] {
+  --bg: #FAF9F6;
+  --bg2: #F3F1EC;
+  --panel: #FFFFFF;
+  --panel2: #F5F3EE;
+  --steel: #E7E4DC;
+  --steel2: #D4D0C7;
+  --text: #1F1F1F;
+  --muted: #61605A;
+  --border: rgba(31, 31, 31, 0.09);
+  --line: #D41C24;
+  --accent: #D41C24;
+  --accent-hot: #B5141C;
+  --accent-deep: #8C0D13;
+  --accent2: #B5141C;
+  --danger: #C91D24;
+  --ok: #13734B;
+  --warn: #945700;
+  --code: #F4F2ED;
+  --user: #F2EFE9;
+  --r: 14px;
+  --c: 14px;
+  --glow: 0 4px 16px rgba(212, 28, 36, 0.16);
+  --shadow-sm: 0 1px 3px rgba(24, 24, 22, 0.05), 0 1px 2px rgba(24, 24, 22, 0.03);
+  --shadow-md: 0 8px 28px rgba(24, 24, 22, 0.07), 0 2px 6px rgba(24, 24, 22, 0.04);
+  --f-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --f-head: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --f-hud: "Orbitron", "Chakra Petch", sans-serif;
+  --f-mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+}
+
+/* Calm warm off-white canvas — no scanlines or heavy dark grid */
+[data-theme="ivory"] html,
+[data-theme="ivory"] body {
+  background-color: var(--bg);
+  background-image: none;
+  color: var(--text);
+  font-family: var(--f-ui);
+  -webkit-font-smoothing: antialiased;
+}
+[data-theme="ivory"] body::after { display: none; }
+
+/* Smooth 180-220ms easing across interactive controls */
+[data-theme="ivory"] button,
+[data-theme="ivory"] .item,
+[data-theme="ivory"] .card,
+[data-theme="ivory"] input,
+[data-theme="ivory"] select,
+[data-theme="ivory"] textarea,
+[data-theme="ivory"] .chip-att {
+  transition: background-color 180ms cubic-bezier(.2,.8,.2,1),
+              border-color 180ms cubic-bezier(.2,.8,.2,1),
+              box-shadow 200ms cubic-bezier(.2,.8,.2,1),
+              color 160ms ease,
+              transform 180ms cubic-bezier(.2,.8,.2,1);
+}
+
+/* Soft off-white sidebar */
+[data-theme="ivory"] #sidebar {
+  background: #F4F2EC;
+  border-right: 1px solid var(--border);
+  padding: 16px 14px;
+  gap: 5px;
+}
+[data-theme="ivory"] .brand {
+  color: var(--text);
+  font-family: var(--f-hud);
+  letter-spacing: .04em;
+  font-size: 16px;
+  text-shadow: none;
+  padding: 2px 4px 8px;
+}
+[data-theme="ivory"] .brand em {
+  color: var(--accent);
+  font-style: normal;
+}
+[data-theme="ivory"] .sec-title {
+  color: var(--muted);
+  font-family: var(--f-ui);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: .07em;
+}
+[data-theme="ivory"] .item {
+  border-radius: 12px;
+  padding: 8px 11px;
+  color: var(--text);
+}
+[data-theme="ivory"] .item:hover {
+  background: rgba(31, 31, 31, 0.045);
+}
+[data-theme="ivory"] .item.active {
+  background: rgba(212, 28, 36, 0.08);
+  color: var(--text);
+  outline: 1px solid rgba(212, 28, 36, 0.22);
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 500;
+}
+[data-theme="ivory"] .side-foot {
+  border-top: 1px solid var(--border);
+  gap: 4px;
+  padding-top: 12px;
+}
+[data-theme="ivory"] .side-foot button.ghost {
+  border-radius: 11px;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+}
+[data-theme="ivory"] .side-foot button.ghost:hover {
+  background: rgba(31, 31, 31, 0.055);
+  border-color: rgba(31, 31, 31, 0.08);
+}
+
+/* Minimal calm topbar */
+[data-theme="ivory"] #topbar {
+  background: rgba(250, 249, 246, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+}
+[data-theme="ivory"] #topbar::after { display: none !important; }
+[data-theme="ivory"] .badge {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  padding: 3px 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Buttons — soft surfaces with tasteful red primary accent */
+[data-theme="ivory"] button {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  color: var(--text);
+  font-family: var(--f-ui);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="ivory"] button:hover:not(:disabled) {
+  background: #F5F3EE;
+  border-color: rgba(31, 31, 31, 0.16);
+}
+[data-theme="ivory"] button.ghost,
+[data-theme="ivory"] button.icon {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-theme="ivory"] button.ghost:hover:not(:disabled),
+[data-theme="ivory"] button.icon:hover:not(:disabled) {
+  background: rgba(31, 31, 31, 0.055);
+  border-color: rgba(31, 31, 31, 0.08);
+}
+[data-theme="ivory"] button.primary,
+[data-theme="ivory"] .primary {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(212, 28, 36, 0.22);
+}
+[data-theme="ivory"] button.primary:hover:not(:disabled),
+[data-theme="ivory"] .primary:hover:not(:disabled) {
+  background: var(--accent-hot) !important;
+  border-color: var(--accent-hot) !important;
+  box-shadow: 0 4px 14px rgba(212, 28, 36, 0.30);
+}
+[data-theme="ivory"] button.danger {
+  background: #FFF1F2 !important;
+  border-color: rgba(201, 29, 36, 0.32) !important;
+  color: #B5141C !important;
+}
+[data-theme="ivory"] button.danger:hover:not(:disabled) {
+  background: #FFE4E6 !important;
+}
+[data-theme="ivory"] button:focus-visible,
+[data-theme="ivory"] input:focus-visible,
+[data-theme="ivory"] select:focus-visible,
+[data-theme="ivory"] textarea:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(212, 28, 36, 0.18);
+  border-color: rgba(212, 28, 36, 0.55);
+}
+
+/* Centred chat column & soft message bubbles */
+[data-theme="ivory"] #messages {
+  padding: 28px max(24px, calc(50% - 410px));
+}
+[data-theme="ivory"] .msg.user .body {
+  background: var(--user);
+  border: 1px solid var(--border);
+  border-radius: 18px 18px 6px 18px;
+  padding: 12px 16px;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="ivory"] .msg:not(.user) .body {
+  color: var(--text);
+}
+[data-theme="ivory"] .avatar {
+  border-radius: 12px;
+  background: linear-gradient(135deg, #E02028, #A81017) !important;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(212, 28, 36, 0.22);
+}
+[data-theme="ivory"] .md pre {
+  background: #F4F2ED;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: #1F1F1F;
+}
+[data-theme="ivory"] .md :not(pre) > code {
+  background: #EFECE5;
+  border-radius: 6px;
+  color: #9A1118;
+}
+[data-theme="ivory"] .md table {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+}
+[data-theme="ivory"] .md th {
+  background: #F5F3EE;
+  font-weight: 600;
+}
+
+/* Pill-shaped floating composer (Grok Bot style) */
+[data-theme="ivory"] #composer {
+  margin: 0 max(24px, calc(50% - 410px)) 18px;
+  padding: 8px 10px 8px 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(31, 31, 31, 0.11);
+  border-radius: 26px;
+  box-shadow: var(--shadow-md);
+  gap: 6px;
+  align-items: flex-end;
+}
+[data-theme="ivory"] #composer:focus-within {
+  border-color: rgba(212, 28, 36, 0.42);
+  box-shadow: 0 8px 28px rgba(24, 24, 22, 0.08), 0 0 0 3px rgba(212, 28, 36, 0.12);
+}
+[data-theme="ivory"] #composer textarea {
+  background: transparent;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--text);
+  padding: 9px 6px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+[data-theme="ivory"] #composer #send {
+  border-radius: 999px;
+  padding: 9px 18px;
+}
+[data-theme="ivory"] #composer .attach {
+  border-radius: 999px;
+  padding: 8px;
+}
+
+/* White cards, modals, tables, inputs, settings & every feature tab */
+[data-theme="ivory"] .card,
+[data-theme="ivory"] .perm,
+[data-theme="ivory"] .tr-slot,
+[data-theme="ivory"] .upd-card,
+[data-theme="ivory"] .skill-offer,
+[data-theme="ivory"] .mrow,
+[data-theme="ivory"] .bjob,
+[data-theme="ivory"] .tool,
+[data-theme="ivory"] .panel,
+[data-theme="ivory"] .box {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  clip-path: none !important;
+}
+[data-theme="ivory"] #modal {
+  background: rgba(24, 24, 22, 0.32);
+  backdrop-filter: blur(4px);
+}
+[data-theme="ivory"] #modalCard {
+  background: #FFFFFF;
+  border: 1px solid rgba(31, 31, 31, 0.10);
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(20, 20, 18, 0.16);
+}
+[data-theme="ivory"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-theme="ivory"] select,
+[data-theme="ivory"] textarea {
+  background: #FAF9F6;
+  border: 1px solid rgba(31, 31, 31, 0.12);
+  border-radius: 12px;
+  color: var(--text);
+}
+[data-theme="ivory"] table {
+  border-color: var(--border);
+}
+[data-theme="ivory"] th,
+[data-theme="ivory"] td {
+  border-color: var(--border);
+}
+[data-theme="ivory"] .tips {
+  margin: 10px max(24px, calc(50% - 410px)) 0;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--muted);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Attachment chips — crisp white pills with red 3D icons & status */
+[data-theme="ivory"] #attachChips {
+  padding: 6px max(24px, calc(50% - 410px)) 8px;
+}
+[data-theme="ivory"] .chip-att {
+  background: #FFFFFF;
+  border: 1px solid rgba(31, 31, 31, 0.11);
+  border-radius: 14px;
+  padding: 7px 10px;
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="ivory"] .chip-att.warn {
+  border-color: rgba(148, 87, 0, 0.35);
+  background: #FFFBF2;
+}
+[data-theme="ivory"] .chip-att.error {
+  border-color: rgba(201, 29, 36, 0.35);
+  background: #FFF5F5;
+}
+[data-theme="ivory"] .chip-att.needs-password {
+  border-color: rgba(212, 28, 36, 0.42);
+  background: #FFF8F8;
+}
+
+/* Drop zone overlay */
+[data-theme="ivory"] #dropZone {
+  background: rgba(250, 249, 246, 0.88);
+  backdrop-filter: blur(6px);
+}
+[data-theme="ivory"] #dropZone > div {
+  background: #FFFFFF;
+  border: 2px dashed var(--accent);
+  border-radius: 22px;
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+
+/* One-time Ivory migration note */
+.ivory-notice {
+  margin: 10px max(24px, calc(50% - 410px)) 0;
+  padding: 10px 14px;
+  background: #FFFFFF;
+  border: 1px solid rgba(212, 28, 36, 0.22);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.ivory-notice .ivory-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.ivory-notice .ivory-msg { flex: 1; }
+.ivory-notice button { padding: 4px 10px; font-size: 12.5px; border-radius: 10px; }
+
+/* ============================================================================
+   LIVE RED TECHY JARVIS ORB & HUD TELEMETRY ON OFF-WHITE IVORY
+   ============================================================================ */
+[data-theme="ivory"] .jarvis-hero {
+  padding: 26px 12px 14px;
+}
+[data-theme="ivory"] .jarvis-greeting {
+  font-family: var(--f-ui);
+  font-weight: 600;
+  font-size: clamp(24px, 3vw, 32px);
+  color: var(--text);
+  letter-spacing: -0.02em;
+  text-shadow: none;
+}
+[data-theme="ivory"] .jarvis-sub {
+  color: var(--muted);
+  font-size: 14.5px;
+}
+[data-theme="ivory"] .hud-panel {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(212, 28, 36, 0.22);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+}
+/* Crisp red techy HUD corner brackets on the light cards */
+[data-theme="ivory"] .hud-panel::before,
+[data-theme="ivory"] .hud-panel::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+}
+[data-theme="ivory"] .hud-panel::before {
+  top: -1px;
+  left: -1px;
+  border-top: 2px solid var(--accent);
+  border-left: 2px solid var(--accent);
+  border-top-left-radius: 14px;
+}
+[data-theme="ivory"] .hud-panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  border-bottom-right-radius: 14px;
+}
+[data-theme="ivory"] .hud-title {
+  font-family: var(--f-hud);
+  color: var(--accent);
+  font-size: 10.5px;
+  letter-spacing: .12em;
+}
+[data-theme="ivory"] .hud-k {
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 11px;
+}
+[data-theme="ivory"] .hud-v {
+  color: var(--text);
+  font-family: var(--f-mono);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+/* Centerpiece & topbar red arc-reactor orb on light ivory */
+[data-theme="ivory"] .jarvis-orb {
+  background: radial-gradient(circle, rgba(212, 28, 36, 0.12) 0%, rgba(212, 28, 36, 0.03) 56%, transparent 72%);
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 6px 18px rgba(212, 28, 36, 0.22));
+}
+[data-theme="ivory"] .jarvis-orb:hover {
+  filter: drop-shadow(0 8px 24px rgba(212, 28, 36, 0.34));
+  transform: scale(1.03);
+}
+[data-theme="ivory"] .orb-state-tag {
+  font-family: var(--f-hud);
+  color: var(--accent);
+  background: rgba(212, 28, 36, 0.07);
+  border: 1px solid rgba(212, 28, 36, 0.22);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 10.5px;
+  letter-spacing: .10em;
+}
+[data-theme="ivory"] .top-orb-btn {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 6px rgba(212, 28, 36, 0.25));
+}
+[data-theme="ivory"] .jarvis-hero .sugg button {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="ivory"] .jarvis-hero .sugg button:hover {
+  border-color: rgba(212, 28, 36, 0.38);
+  background: #FFF9F9;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+/* Boot screen in Ivory */
+[data-theme="ivory"] #boot {
+  background: #FAF9F6;
+  color: var(--text);
+}
+[data-theme="ivory"] #connBanner {
+  background: #FDF2F2 !important;
+  border: 1px solid #F2C4C7 !important;
+  color: #7A1419 !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+[data-theme="ivory"] #connBanner span, [data-theme="ivory"] #connBanner div { color: #7A1419 !important; }
+[data-theme="ivory"] #connBanner button { background: #FFFFFF !important; color: var(--text) !important; border: 1px solid var(--border-strong) !important; }
+
+/* ── v1.19.0 Visual Polish Overrides ──────────────────────────────────────── */
+[data-theme="ivory"] body::before,
+[data-theme="ivory"] body::after {
+  display: none !important;
+  content: none !important;
+  background: none !important;
+}
+
+/* Modal & card headings: crisp dark ink, no white-on-white glow */
+[data-theme="ivory"] .card h2,
+[data-theme="ivory"] .card h3,
+[data-theme="ivory"] .modal h2,
+[data-theme="ivory"] .modal h3,
+[data-theme="ivory"] .section-h {
+  color: var(--text) !important;
+  text-shadow: none !important;
+  font-family: var(--font-sans) !important;
+  letter-spacing: -0.01em !important;
+}
+[data-theme="ivory"] .card h2::before {
+  color: var(--accent) !important;
+}
+
+/* Soft Inter typography across buttons, labels & chips (keep Orbitron for HUD orb/telemetry) */
+[data-theme="ivory"] button,
+[data-theme="ivory"] .chip,
+[data-theme="ivory"] .row label,
+[data-theme="ivory"] .pill,
+[data-theme="ivory"] .tag,
+[data-theme="ivory"] .tab {
+  font-family: var(--font-sans) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+[data-theme="ivory"] .empty h1 {
+  font-family: var(--font-sans) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.025em !important;
+  text-transform: none !important;
+  color: var(--text) !important;
+  text-shadow: none !important;
+}
+[data-theme="ivory"] .empty .sub {
+  color: var(--muted) !important;
+  font-family: var(--font-sans) !important;
+}
+
+/* Offline / warning banners: high-contrast WCAG AA dark crimson on soft blush */
+[data-theme="ivory"] .banner,
+[data-theme="ivory"] .offline,
+[data-theme="ivory"] #offlineBar,
+[data-theme="ivory"] #healthBanner,
+[data-theme="ivory"] .warn-bar,
+[data-theme="ivory"] .err {
+  background: #FDF2F2 !important;
+  border: 1px solid #F2C4C7 !important;
+  color: #7A1419 !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+[data-theme="ivory"] .banner *,
+[data-theme="ivory"] .offline *,
+[data-theme="ivory"] #offlineBar *,
+[data-theme="ivory"] #healthBanner * {
+  color: #7A1419;
+}
+[data-theme="ivory"] .banner button,
+[data-theme="ivory"] .offline button,
+[data-theme="ivory"] #offlineBar button,
+[data-theme="ivory"] #healthBanner button {
+  background: #FFFFFF !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+
+/* Builder template cards & feature cards */
+[data-theme="ivory"] .bd-tpl {
+  background: #FFFFFF !important;
+  border: 1px solid var(--border) !important;
+  border-left: 3px solid var(--border-strong) !important;
+  border-radius: 14px !important;
+  color: var(--text) !important;
+}
+[data-theme="ivory"] .bd-tpl b,
+[data-theme="ivory"] .bd-tpl strong {
+  color: var(--text) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 13.5px !important;
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+}
+[data-theme="ivory"] .bd-tpl:hover {
+  border-color: var(--border-strong) !important;
+  background: #FAF9F6 !important;
+}
+[data-theme="ivory"] .bd-tpl.on,
+[data-theme="ivory"] .bd-tpl.sel {
+  background: #FFF4F4 !important;
+  border-color: var(--accent) !important;
+  border-left-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px rgba(212, 28, 36, 0.14) !important;
+  color: var(--text) !important;
+}
+[data-theme="ivory"] .bd-tpl.on b,
+[data-theme="ivory"] .bd-tpl.sel b {
+  color: var(--accent-hover) !important;
+}
+
+/* One-time Ivory migration notice & inline locked-file password prompt */
+[data-theme="ivory"] .ivory-notice {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+[data-theme="ivory"] .att-pwd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+}
+[data-theme="ivory"] .att-pwd input {
+  width: 118px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #FAF9F6;
+  color: var(--text);
+}
+[data-theme="ivory"] .att-pwd button {
+  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #FFFFFF;
+  border: none;
+}
+
+/* Reduce effects (GPU-cheap mode) */
+[data-theme="ivory"][data-reduce-effects="1"] *,
+[data-theme="ivory"][data-reduce-effects="1"] *::before,
+[data-theme="ivory"][data-reduce-effects="1"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+[data-theme="ivory"][data-reduce-effects="1"] .orb-ring,
+[data-theme="ivory"][data-reduce-effects="1"] .orb-core {
+  filter: none !important;
+  box-shadow: none !important;
+}

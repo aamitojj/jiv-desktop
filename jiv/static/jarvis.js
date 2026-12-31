@@ -201,12 +201,14 @@
   }
 
   function applyTheme(theme, reduceEffects) {
-    const t = (theme === 'dark' || theme === 'light' || theme === 'jarvis') ? theme : 'jarvis';
+    const t = (theme === 'ivory' || theme === 'dark' || theme === 'light' || theme === 'jarvis') ? theme : 'ivory';
     document.documentElement.dataset.theme = t;
     document.documentElement.dataset.reduceEffects = reduceEffects ? '1' : '0';
     if (window.jivIcons && typeof window.jivIcons.setTheme === 'function') window.jivIcons.setTheme(t);
     const fav = document.querySelector('link[rel="icon"]');
-    if (fav) fav.href = t === 'jarvis' ? '/static/favicon-cyan.png' : '/static/favicon.png';
+    if (fav) fav.href = t === 'jarvis' ? '/static/favicon-cyan.png' : t === 'ivory' ? '/static/favicon-ivory.png' : '/static/favicon.png';
+    const tc = document.querySelector('meta[name="theme-color"]');
+    if (tc) tc.content = t === 'ivory' ? '#FAF9F6' : t === 'light' ? '#e9e6e5' : t === 'jarvis' ? '#030812' : '#0a0a0a';
   }
 
   window.addEventListener('jiv:voice-state', (ev) => {
