@@ -20,7 +20,10 @@ DEFAULTS = {
     "api_key": "",
     "model": "",
     "temperature": 0.7,
-    "theme": "dark",
+    "theme": "jarvis",           # 1.18.0: jarvis (default) | dark (Red HUD) | light
+    "reduce_effects": False,     # 1.18.0: GPU-cheap mode (disables animations/scanlines/blur)
+    "butler_greeting": True,     # 1.18.0: toggleable butler greeting ("Good morning, sir.")
+    "form_of_address": "sir",    # 1.18.0: editable form of address for butler greeting
     "icon_style": "3d",          # 1.16.0: 3d (default) | line
     "open_in": "window",         # 1.16.0: window (default) | browser
     "port": 8765,

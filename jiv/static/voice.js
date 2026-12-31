@@ -103,6 +103,7 @@
   function setLevel(rms) {
     const lvl = el('voiceLevel');
     if (lvl) lvl.style.width = Math.min(100, Math.round(rms * 450)) + '%';
+    window.dispatchEvent(new CustomEvent('jiv:voice-level', { detail: { rms: rms } }));
   }
 
   function syncButtons() {
@@ -119,6 +120,8 @@
     }
     if (stopSp) stopSp.classList.toggle('hidden', !V.speaking);
     if (wakeInd) wakeInd.classList.toggle('hidden', !V.wakeActive);
+    const orbState = V.listening ? 'listening' : (V.speaking ? 'speaking' : 'idle');
+    window.dispatchEvent(new CustomEvent('jiv:voice-state', { detail: { state: orbState } }));
   }
 
   function stopSpeaking(userCancelled) {

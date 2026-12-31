@@ -21,7 +21,8 @@ const agent = () => S.state.agents.find(a => a.id === S.agentId) || S.state.agen
 async function refresh() {
   S.state = await api("/api/state");
   if (!S.agentId || !S.state.agents.find(a => a.id === S.agentId)) S.agentId = S.state.agents[0].id;
-  document.documentElement.dataset.theme = S.state.config.theme || "dark";
+  const _th = S.state.config.theme || "jarvis";
+  if (window.JivJarvis) JivJarvis.applyTheme(_th, !!S.state.config.reduce_effects); else document.documentElement.dataset.theme = _th;
   if (window.jivIcons && jivIcons.setStyle) jivIcons.setStyle(S.state.config.icon_style || "3d");
   renderSidebar(); renderTop(); renderTips();
   api("/api/updates").then(u => { const n = $("#updNotice"); const st = u.state || {};
@@ -44,9 +45,8 @@ function renderTop() {
 }
 function emptyState() {
   const a = agent();
-  $("#messages").innerHTML = `<div class="empty"><h1>Hi, I'm ${esc(a.name)}.</h1><div>I run on your PC with your choice of open-source AI. Type or press <b>Ctrl+Space</b> / the mic button to speak commands in English, Hindi or Hinglish — I'll always ask before changing anything.</div>
-   ${S.state.config.model ? "" : '<p><button class="primary" data-setupcenter="1">⚡ Automated Setup Center →</button> <button data-wizard="1">Quick Chat Wizard</button> <button data-opensettings="1">Settings</button></p>'}
-   <div class="sugg">${["What's my system info?", "List the files in my Downloads folder", "Create an agent called Scout that researches topics on the web", "Search the web for the latest Ollama release"].map(s => `<button data-sugg="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>`;
+  if (window.JivJarvis) { JivJarvis.renderHome($("#messages"), S.state.config, a.name); return; }
+  $("#messages").innerHTML = `<div class="empty"><h1>Hi, I'm ${esc(a.name)}.</h1></div>`;
 }
 async function openConv(id) {
   S.convId = id; renderSidebar();
@@ -153,7 +153,7 @@ function permCard(parent, ev) {
   parent.append(d); scroll(); return d;
 }
 function scroll(force) { const m = $("#messages"); if (force || m.scrollHeight - m.scrollTop - m.clientHeight < 200) m.scrollTop = m.scrollHeight; }
-function setBusy(b) { S.busy = b; $("#send").classList.toggle("hidden", b); $("#stop").classList.toggle("hidden", !b); $("#meter").classList.toggle("hidden", !b); if (b) { $("#meter").textContent = "waiting for the model…"; document.querySelectorAll("#messages .msgact").forEach(x => x.remove()); } }
+function setBusy(b) { S.busy = b; window.dispatchEvent(new CustomEvent("jiv:thinking", { detail: { busy: b } })); $("#send").classList.toggle("hidden", b); $("#stop").classList.toggle("hidden", !b); $("#meter").classList.toggle("hidden", !b); if (b) { $("#meter").textContent = "waiting for the model…"; document.querySelectorAll("#messages .msgact").forEach(x => x.remove()); } }
 
 async function send(text, opts = {}) {
   text = (text || "").trim(); if (S.busy) return;
@@ -332,7 +332,9 @@ async function openSettings() {
   <div class="row"><label>Always allowed</label><div id="s_aa">${(c.always_allow || []).map(t => `<span class="chip">${esc(t)}<button data-rmaa="${esc(t)}" title="Remove">✕</button></span>`).join("") || '<span class="muted">Nothing — every change asks first (recommended)</span>'}</div></div>
   <h3>You</h3>
   <div class="row"><label>Your name</label><input id="s_user" value="${esc(c.user_name)}"></div>
-  <div class="row"><label>Theme</label><select id="s_theme"><option value="dark">Dark</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
+  <div class="row"><label>Theme</label><select id="s_theme"><option value="jarvis" ${(c.theme || "jarvis") === "jarvis" ? "selected" : ""}>Jarvis (default)</option><option value="dark" ${c.theme === "dark" ? "selected" : ""}>Red HUD</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
+  <div class="row"><label>Reduce effects</label><label class="hstack"><input type="checkbox" id="s_reduce" style="width:auto" ${c.reduce_effects ? "checked" : ""}> Disable HUD scanlines, ring animations &amp; glow (GPU-cheap mode)</label></div>
+  <div class="row"><label>Butler greeting</label><div class="hstack" style="gap:10px;flex-wrap:wrap"><label class="hstack"><input type="checkbox" id="s_butler" style="width:auto" ${c.butler_greeting !== false ? "checked" : ""}> Use butler tone ("Good morning, sir.")</label><input id="s_addr" style="width:140px" placeholder="Address (e.g. sir)" value="${esc(c.form_of_address !== undefined ? c.form_of_address : "sir")}" aria-label="Form of address"></div></div>
   <div class="row"><label>Icon style</label><select id="s_icons"><option value="3d" ${(c.icon_style || "3d") === "3d" ? "selected" : ""}>3D (default)</option><option value="line" ${c.icon_style === "line" ? "selected" : ""}>Line</option></select></div>
   <div class="row"><label>Open in</label><select id="s_openin"><option value="window" ${(c.open_in || "window") === "window" ? "selected" : ""}>App window (default)</option><option value="browser" ${c.open_in === "browser" ? "selected" : ""}>Browser</option></select></div>
   <div class="row"><label>Custom system prompt <span class="muted">(advanced)</span></label>
@@ -386,7 +388,7 @@ async function openSettings() {
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,
-      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value, icon_style: $("#s_icons").value, open_in: $("#s_openin").value,
+      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value, reduce_effects: $("#s_reduce").checked, butler_greeting: $("#s_butler").checked, form_of_address: $("#s_addr").value.trim(), icon_style: $("#s_icons").value, open_in: $("#s_openin").value,
       custom_system_prompt: $("#s_custom").value, fallback_enabled: $("#s_fb").checked, fallback_models: $("#s_fbm").value, searx_url: ($("#s_searx") && $("#s_searx").value || "").trim(), always_allow: [...document.querySelectorAll("#s_aa .chip")].map(c => c.firstChild.textContent) } });
     closeModal(); await refresh(); if (!S.convId) emptyState();
   };
@@ -426,7 +428,7 @@ $("#newChat").onclick = () => openConv(null);
 $("#addAgent").onclick = () => openAgent(null);
 $("#openUpdates").onclick = () => openUpdates(); $("#updNotice").onclick = () => openUpdates();
 $("#openSettings").onclick = openSettings; $("#openModels").onclick = () => openModels(); $("#openAudit").onclick = openAudit;
-$("#toggleTheme").onclick = async () => { await api("/api/settings", { method: "POST", body: { theme: S.state.config.theme === "light" ? "dark" : "light" } }); refresh(); };
+$("#toggleTheme").onclick = async () => { const cur = S.state.config.theme || "jarvis"; const next = cur === "jarvis" ? "dark" : "jarvis"; await api("/api/settings", { method: "POST", body: { theme: next } }); await refresh(); if (!S.convId) emptyState(); };
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.classList.contains("copy")) { navigator.clipboard.writeText(t.nextElementSibling.textContent); t.textContent = "Copied"; setTimeout(() => t.textContent = "Copy", 1200); return; }

@@ -98,6 +98,8 @@ async def settings(req: Request):
     if "model" in d and not str(d.get("model") or "").strip(): d.pop("model")   # never wipe the model with an empty pick
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
     if "icon_style" in d and d.get("icon_style") not in ("3d", "line"): d.pop("icon_style")
+    if "theme" in d and d.get("theme") not in ("jarvis", "dark", "light"): d.pop("theme")
+    if "form_of_address" in d: d["form_of_address"] = str(d.get("form_of_address") or "").strip()[:40]
     if "open_in" in d and d.get("open_in") not in ("window", "browser"): d.pop("open_in")
     if "fallback_models" in d:
         fm = d["fallback_models"]; fm = fm.split(",") if isinstance(fm, str) else fm

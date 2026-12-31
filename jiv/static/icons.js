@@ -133,10 +133,12 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
 // Jiv 1.16.0: optional 3D icon images. Line SVGs stay in the sprite and are the fallback.
 (function () {
   let style = "3d";
+  let iconTheme = document.documentElement.dataset.theme || "jarvis";
   const known = new Set(Object.keys(JIV_ICONS));
+  function baseDir() { return iconTheme === "jarvis" ? "/static/icons3d-cyan" : "/static/icons3d"; }
   function srcFor(name, px) {
     const size = px <= 28 ? 24 : px <= 56 ? 48 : px <= 84 ? 72 : 96;
-    return `/static/icons3d/${name}-${size}.webp`;
+    return `${baseDir()}/${name}-${size}.webp`;
   }
   function upgrade(svg) {
     if (!svg || svg.dataset.jiv3d === "1" || style !== "3d") return;
@@ -153,7 +155,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     img.dataset.jiv3d = "1";
     const px = Math.round(svg.getBoundingClientRect().width) || 20;
     img.src = srcFor(name, px);
-    img.srcset = `/static/icons3d/${name}-24.webp 24w, /static/icons3d/${name}-48.webp 48w, /static/icons3d/${name}-72.webp 72w, /static/icons3d/${name}-96.webp 96w`;
+    const dir = baseDir(); img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
     img.sizes = Math.max(16, px) + "px";
     img.onerror = () => { img.replaceWith(svg); svg.dataset.jiv3d = ""; };
     svg.replaceWith(img);
@@ -180,7 +182,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       scope.querySelectorAll("img.jic3d").forEach(restore);
     }
     document.querySelectorAll(".brand img, .boot-j").forEach(img => {
-      img.src = style === "3d" ? "/static/icon.png" : "/static/icon.svg";
+      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : "/static/icon.png") : "/static/icon.svg";
     });
   }
   function setStyle(next) {
@@ -188,10 +190,25 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     document.documentElement.dataset.icons = style;
     apply(document);
   }
+  function setTheme(next) {
+    iconTheme = next || "jarvis";
+    const dir = baseDir();
+    document.querySelectorAll("img.jic3d").forEach(img => {
+      const name = img.dataset.icon;
+      if (!name) return;
+      const px = Math.round(img.getBoundingClientRect().width) || 20;
+      img.src = srcFor(name, px);
+      img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
+    });
+    document.querySelectorAll(".brand img, .boot-j").forEach(img => {
+      img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : "/static/icon.png") : "/static/icon.svg";
+    });
+  }
   const prev = window.jivIcons || {};
   const prevWalk = prev.walk;
   window.jivIcons = Object.assign(prev, {
     setStyle,
+    setTheme,
     style: () => style,
     apply,
     walk(root) { if (prevWalk) prevWalk(root); apply(root || document); }

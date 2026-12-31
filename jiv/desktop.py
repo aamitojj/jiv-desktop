@@ -273,7 +273,21 @@ def _force_dark_titlebar(window):
         if not handle:
             return
         value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+        try:
+            from . import config as _C
+            th = (_C.Config().get("theme", "jarvis") or "jarvis").lower()
+            if th == "jarvis":
+                cap = ctypes.c_int(0x001B0D06)   # deep navy #060d1b (COLORREF 0x00BBGGRR)
+                brd = ctypes.c_int(0x00FFD800)   # cyan #00d8ff
+            else:
+                cap = ctypes.c_int(0x000A0A0A)   # dark #0a0a0a
+                brd = ctypes.c_int(0x001A1AFF)   # red #ff1a1a
+            dwm.DwmSetWindowAttribute(handle, 35, ctypes.byref(cap), ctypes.sizeof(cap))
+            dwm.DwmSetWindowAttribute(handle, 34, ctypes.byref(brd), ctypes.sizeof(brd))
+        except Exception:
+            pass
     except Exception as e:
         log(f"dark title bar unavailable: {e}")
 
@@ -359,7 +373,7 @@ def run_window(url, server, setup_hash=""):
     control.start()
     write_instance({"pid": os.getpid(), "control_port": control.port, "token": control.token, "mode": "window", "url": url})
 
-    kwargs = dict(width=geo["width"], height=geo["height"], min_size=MIN_SIZE, background_color="#0a0a0a", text_select=True)
+    kwargs = dict(width=geo["width"], height=geo["height"], min_size=MIN_SIZE, background_color="#030812", text_select=True)
     if geo["x"] is not None and geo["y"] is not None:
         kwargs["x"] = geo["x"]
         kwargs["y"] = geo["y"]
