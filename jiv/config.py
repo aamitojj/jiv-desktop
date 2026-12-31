@@ -21,6 +21,8 @@ DEFAULTS = {
     "model": "",
     "temperature": 0.7,
     "theme": "dark",
+    "icon_style": "3d",          # 1.16.0: 3d (default) | line
+    "open_in": "window",         # 1.16.0: window (default) | browser
     "port": 8765,
     "user_name": "",
     "native_tools": True,      # try native tool calling first

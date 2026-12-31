@@ -19,6 +19,7 @@ echo "== Windows wheels (requirements.txt + pip)"
 WH="$CACHE/wheels-$VERSION"; rm -rf "$WH"; mkdir -p "$WH"
 $PY -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp -d "$WH" \
     -r "$ROOT/requirements.txt" colorama pip
+$PY -m pip download -q --only-binary=:all: --no-deps --platform win_amd64 --python-version 3.12 --implementation cp -d "$WH" pywebview==6.2.1 bottle typing_extensions pythonnet clr_loader cffi==2.1.1 pycparser
 SP="$STAGE/python/Lib/site-packages"; mkdir -p "$SP"
 for w in "$WH"/*.whl; do (cd "$SP" && unzip -qo "$w"); done
 echo "== app source (plain .py files, updated in place by the updater)"

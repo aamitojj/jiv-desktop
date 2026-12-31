@@ -32,7 +32,7 @@ try:
         pg.goto(B); pg.wait_for_selector(".empty")
         check("⚡ Batch button in the sidebar", pg.is_visible("#openBatch"))
         pg.click("#openBatch"); pg.wait_for_selector("#bTabs")
-        check("two modes + jobs tab", pg.inner_text("#bTabs").count("Repeat N times") == 1 and "Run over a file" in pg.inner_text("#bTabs"))
+        check("two modes + jobs tab", pg.text_content("#bTabs").count("Repeat N times") == 1 and "Run over a file" in pg.text_content("#bTabs"))
         with pg.expect_file_chooser() as fc: pg.click("#bPickFile")
         fc.value.set_files(str(F / "mcq_200.json"))
         pg.wait_for_selector("#bPreview:has-text('200 items')")

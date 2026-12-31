@@ -82,7 +82,7 @@ pre.diff,.chk pre{background:var(--code);border:1px solid var(--border);border-r
 #composer .attach{font-size:18px;padding:9px 11px;align-self:flex-end}
 #attachChips{display:flex;flex-wrap:wrap;gap:8px;padding:10px max(22px,calc(50% - 400px)) 0}
 .chip-att{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:var(--r);padding:6px 8px;max-width:280px}
-.chip-att img{width:40px;height:40px;object-fit:cover;border-radius:var(--r)}
+.chip-att img:not(.jic3d){width:40px;height:40px;object-fit:cover;border-radius:var(--r)}
 .chip-att .ic{font-size:22px;width:28px;text-align:center}
 .chip-att .ct{display:flex;flex-direction:column;min-width:0}
 .chip-att .ct b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -596,3 +596,10 @@ input[type=range]{accent-color:var(--accent);border:0;padding:0;background:none}
 .dv-total{font-size:16px;margin:8px 0}.dv-dest{font-size:13px;color:#d8c2bf;margin-bottom:12px;overflow-wrap:anywhere}
 .dv-detail{font-size:12px;color:#c1a9a6}
 @media(max-width:520px){.dv-panel{padding:14px}.dv-pick-list{grid-template-columns:1fr}.dv-letter{min-width:30px;max-width:70px}}
+
+/* Jiv 1.16.0: 3D icons */
+img.jic3d{width:1.35em;height:1.35em;vertical-align:-.32em;object-fit:contain;flex:none;pointer-events:none}
+button .jic3d{margin-right:2px}
+button.icon .jic3d{margin:0}
+.side-foot img.jic3d{width:1.8em;height:1.8em}
+.brand img{width:34px;height:34px;object-fit:contain}

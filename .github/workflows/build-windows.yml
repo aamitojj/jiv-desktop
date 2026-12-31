@@ -88,6 +88,9 @@ jobs:
           python -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp `
             -d "$env:RUNNER_TEMP\wheels" -r requirements.txt colorama pip
           if ($LASTEXITCODE) { throw "pip download failed" }
+          python -m pip download -q --only-binary=:all: --no-deps --platform win_amd64 --python-version 3.12 --implementation cp `
+            -d "$env:RUNNER_TEMP\wheels" pywebview==6.2.1 bottle typing_extensions pythonnet clr_loader "cffi==2.1.1" pycparser
+          if ($LASTEXITCODE) { throw "pywebview download failed" }
           $sp = "$stage\python\Lib\site-packages"; New-Item -ItemType Directory -Force $sp | Out-Null
           Get-ChildItem "$env:RUNNER_TEMP\wheels\*.whl" | ForEach-Object { python -m zipfile -e $_.FullName $sp; if ($LASTEXITCODE) { throw "unzip $_" } }
           # app source = committed files only (no keys, caches or local data can leak in)
@@ -99,7 +102,7 @@ jobs:
       - name: Smoke-test embedded Python imports
         shell: pwsh
         run: |
-          & "$env:STAGE\python\python.exe" -c "import fastapi, uvicorn, httpx, pydantic, cryptography, pypdf, openpyxl, jiv, jiv.trading.engine; print('jiv', jiv.__version__, 'imports OK')"
+          & "$env:STAGE\python\python.exe" -c "import sys; sys.path.insert(0, r'$env:STAGE\app\vendor\win32'); import fastapi, uvicorn, httpx, pydantic, cryptography, pypdf, openpyxl, webview, pythonnet, jiv, jiv.trading.engine; print('jiv', jiv.__version__, 'imports OK')"
           if ($LASTEXITCODE) { throw "embedded python import failed" }
 
       - name: Build launcher (JivDesktop.exe)

@@ -22,6 +22,7 @@ async function refresh() {
   S.state = await api("/api/state");
   if (!S.agentId || !S.state.agents.find(a => a.id === S.agentId)) S.agentId = S.state.agents[0].id;
   document.documentElement.dataset.theme = S.state.config.theme || "dark";
+  if (window.jivIcons && jivIcons.setStyle) jivIcons.setStyle(S.state.config.icon_style || "3d");
   renderSidebar(); renderTop(); renderTips();
   api("/api/updates").then(u => { const n = $("#updNotice"); const st = u.state || {};
     const msg = u.notice?.message || (st.status === "rolled_back" ? "Last update was rolled back" : "");
@@ -330,6 +331,8 @@ async function openSettings() {
   <h3>You</h3>
   <div class="row"><label>Your name</label><input id="s_user" value="${esc(c.user_name)}"></div>
   <div class="row"><label>Theme</label><select id="s_theme"><option value="dark">Dark</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
+  <div class="row"><label>Icon style</label><select id="s_icons"><option value="3d" ${(c.icon_style || "3d") === "3d" ? "selected" : ""}>3D (default)</option><option value="line" ${c.icon_style === "line" ? "selected" : ""}>Line</option></select></div>
+  <div class="row"><label>Open in</label><select id="s_openin"><option value="window" ${(c.open_in || "window") === "window" ? "selected" : ""}>App window (default)</option><option value="browser" ${c.open_in === "browser" ? "selected" : ""}>Browser</option></select></div>
   <div class="row"><label>Custom system prompt <span class="muted">(advanced)</span></label>
     <div><textarea class="f" id="s_custom" rows="5" placeholder="Optional. Appended to every chat's system prompt. Leave blank to use the built-in rules.">${esc(c.custom_system_prompt || "")}</textarea>
     <div class="muted small">Overrides nothing by itself — it is added on top of the built-in prompt. Clear the box to remove it.</div></div></div>
@@ -380,7 +383,7 @@ async function openSettings() {
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,
-      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value,
+      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value, icon_style: $("#s_icons").value, open_in: $("#s_openin").value,
       custom_system_prompt: $("#s_custom").value, fallback_enabled: $("#s_fb").checked, fallback_models: $("#s_fbm").value, searx_url: ($("#s_searx") && $("#s_searx").value || "").trim(), always_allow: [...document.querySelectorAll("#s_aa .chip")].map(c => c.firstChild.textContent) } });
     closeModal(); await refresh(); if (!S.convId) emptyState();
   };

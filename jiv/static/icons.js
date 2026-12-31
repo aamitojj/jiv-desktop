@@ -124,3 +124,78 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
   document.addEventListener("DOMContentLoaded", () => { walk(document.body); observe(); });
   if (document.readyState !== "loading") { walk(document.body); observe(); }
 })();
+
+// Jiv 1.16.0: optional 3D icon images. Line SVGs stay in the sprite and are the fallback.
+(function () {
+  let style = "3d";
+  const known = new Set(Object.keys(JIV_ICONS));
+  function srcFor(name, px) {
+    const size = px <= 28 ? 24 : px <= 56 ? 48 : px <= 84 ? 72 : 96;
+    return `/static/icons3d/${name}-${size}.webp`;
+  }
+  function upgrade(svg) {
+    if (!svg || svg.dataset.jiv3d === "1" || style !== "3d") return;
+    const use = svg.querySelector("use");
+    const href = use && (use.getAttribute("href") || use.getAttribute("xlink:href") || "");
+    const name = href.startsWith("#i-") ? href.slice(3) : "";
+    if (!known.has(name)) return;
+    const img = document.createElement("img");
+    img.className = (svg.getAttribute("class") || "jic") + " jic3d";
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    img.draggable = false;
+    img.dataset.icon = name;
+    img.dataset.jiv3d = "1";
+    const px = Math.round(svg.getBoundingClientRect().width) || 20;
+    img.src = srcFor(name, px);
+    img.srcset = `/static/icons3d/${name}-24.webp 24w, /static/icons3d/${name}-48.webp 48w, /static/icons3d/${name}-72.webp 72w, /static/icons3d/${name}-96.webp 96w`;
+    img.sizes = Math.max(16, px) + "px";
+    img.onerror = () => { img.replaceWith(svg); svg.dataset.jiv3d = ""; };
+    svg.replaceWith(img);
+  }
+  function restore(img) {
+    const name = img.dataset.icon;
+    if (!known.has(name)) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", (img.getAttribute("class") || "jic").replace(/\bjic3d\b/g, "").trim());
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-" + name);
+    svg.appendChild(use);
+    img.replaceWith(svg);
+  }
+  function apply(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    if (style === "3d") {
+      if (scope.matches && scope.matches("svg.jic")) upgrade(scope);
+      scope.querySelectorAll("svg.jic").forEach(upgrade);
+    } else {
+      if (scope.matches && scope.matches("img.jic3d")) restore(scope);
+      scope.querySelectorAll("img.jic3d").forEach(restore);
+    }
+    document.querySelectorAll(".brand img, .boot-j").forEach(img => {
+      img.src = style === "3d" ? "/static/icon.png" : "/static/icon.svg";
+    });
+  }
+  function setStyle(next) {
+    style = next === "line" ? "line" : "3d";
+    document.documentElement.dataset.icons = style;
+    apply(document);
+  }
+  const prev = window.jivIcons || {};
+  const prevWalk = prev.walk;
+  window.jivIcons = Object.assign(prev, {
+    setStyle,
+    style: () => style,
+    apply,
+    walk(root) { if (prevWalk) prevWalk(root); apply(root || document); }
+  });
+  document.documentElement.dataset.icons = style;
+  const mo = new MutationObserver(muts => {
+    for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1) apply(n); });
+  });
+  function start() { apply(document); mo.observe(document.body, { childList: true, subtree: true }); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

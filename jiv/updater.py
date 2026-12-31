@@ -14,7 +14,7 @@ from .config import data_dir
 APP_DIR = Path(os.environ.get("JIV_APP_DIR") or Path(__file__).resolve().parent.parent)
 EXCLUDE_DIRS = {".venv", "venv", "__pycache__", ".git", "build", "dist", "node_modules", ".pytest_cache"}
 # 1.15.0: repository folders that are not part of the installed app (the 1.14.0 all-in-one wrongly bundled screenshots/, ~7 MB).
-NON_APP_DIRS = {"screenshots", ".github", ".mypy_cache", ".ruff_cache", ".cache", "htmlcov"}
+NON_APP_DIRS = {"screenshots", "assets", ".github", ".mypy_cache", ".ruff_cache", ".cache", "htmlcov"}
 EXCLUDE_SUFFIX = (".pyc", ".pyo", ".jivnew", ".jivold")
 # updater core + permission system: self-made (unsigned) updates may only touch these with the 'advanced' box ticked
 CORE_FILES = {"jiv/updater.py", "jiv/relaunch.py", "jiv/update_key.py", "jiv/agent.py", "jiv/server.py", "run.py"}

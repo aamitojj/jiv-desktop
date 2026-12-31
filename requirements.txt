@@ -5,3 +5,8 @@ pydantic>=2
 cryptography>=42
 pypdf>=4.0
 openpyxl>=3.1
+# 1.16.0 native window (pywebview 6.2.1, Edge WebView2 / WKWebView / GTK or Qt).
+# pywebview and its dependencies are vendored in the app folder (webview/, proxy_tools.py, bottle.py,
+# typing_extensions.py, vendor/win32/ for pythonnet, clr_loader, cffi and pycparser), so the NSIS build
+# and in-app updates both carry them without pip. Listed here for source installs:
+# pywebview==6.2.1   (commented: vendored; pip would need the source-only proxy_tools package)

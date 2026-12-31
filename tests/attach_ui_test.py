@@ -55,7 +55,7 @@ try:
         pg.click("#newChat")
         pg.set_input_files("#attachInput", [str(FX / "photo.png")])
         pg.wait_for_selector("#attachChips .chip-att.ready img")
-        check("image chip shows a preview", pg.locator("#attachChips img").count() == 1)
+        check("image chip shows a preview", pg.locator("#attachChips img:not(.jic3d)").count() == 1)
         check("non-vision model → install-a-vision-model tip", "qwen2.5vl:3b" in pg.inner_text("#attachChips"))
         pg.click("#send"); pg.wait_for_selector(".msg.user .img-att img"); pg.wait_for_selector("#send:not(.hidden)")
         nat = pg.eval_on_selector(".msg.user .img-att img", "i => i.naturalWidth") if False else pg.locator(".msg.user .img-att img").bounding_box()
