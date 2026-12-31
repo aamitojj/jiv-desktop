@@ -1,0 +1,281 @@
+/* Jiv v1.20.0 — Live Interactive 3D Logos, Interactive 3D Icons,
+   and Jarvis-only Glazed 3D Glassy Panels + Technical Nerves. */
+
+/* ── 1. Real-time 3D J Emblem Slots (sidebar, boot splash, about) ────────── */
+.brand .jlogo3d-slot { width: 36px; height: 36px; }
+.boot-j.jlogo3d-slot { width: 76px; height: 76px; }
+.jlogo3d-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  border-radius: 12px;
+  outline: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.jlogo3d-slot:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 14px rgba(212, 28, 36, 0.35);
+}
+.jlogo3d-slot canvas.jlogo3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.jlogo3d-slot img.jlogo3d-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.jlogo3d-slot.jlogo3d-live img.jlogo3d-fallback {
+  display: none;
+}
+.jlogo3d-pulse {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.6);
+}
+.jlogo3d-pulse.firing {
+  animation: jlogo3dPulse 620ms cubic-bezier(.15, .8, .25, 1) forwards;
+}
+@keyframes jlogo3dPulse {
+  0%   { opacity: 0.92; transform: scale(0.65); box-shadow: 0 0 14px var(--accent); }
+  100% { opacity: 0;    transform: scale(1.85); box-shadow: 0 0 2px var(--accent); }
+}
+
+/* About card in Updates modal */
+.jiv-about-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+}
+.jiv-about-card .about-meta b {
+  display: block;
+  font-size: 14.5px;
+  color: var(--text);
+}
+.jiv-about-card .about-meta span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ── 2. Live Interactive 3D Icons (CSS 3D Tilt + Shine + Turntable Sprite) ─ */
+.jic-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  perspective: 220px;
+  vertical-align: -0.18em;
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1), filter 180ms ease;
+}
+.jic-3d > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: perspective(220px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--sc, 1));
+  transition: transform 140ms cubic-bezier(.2, .8, .2, 1), filter 160ms ease;
+  filter: drop-shadow(var(--dx, 0px) var(--dy, 2px) var(--db, 3px) rgba(0, 0, 0, 0.22));
+}
+.jic-3d.jic-active > img {
+  will-change: transform, filter;
+  filter: drop-shadow(var(--dx, 0px) var(--dy, 4px) var(--db, 7px) rgba(212, 28, 36, 0.34));
+}
+[data-theme="jarvis"] .jic-3d.jic-active > img {
+  filter: drop-shadow(var(--dx, 0px) var(--dy, 4px) var(--db, 8px) rgba(0, 216, 255, 0.44));
+}
+
+/* Specular shine sweep overlay */
+.jic-3d::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 35%),
+    rgba(255, 255, 255, 0.65) 0%,
+    rgba(255, 255, 255, 0.16) 36%,
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+  transition: opacity 160ms ease;
+}
+.jic-3d.jic-active::after {
+  opacity: 0.9;
+}
+
+/* 12-frame Blender rotation sprite overlay (replaces static img smoothly while scrubbing) */
+.jic-3d .jic-sprite {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  pointer-events: none;
+  opacity: 0;
+  background-repeat: no-repeat;
+  background-size: 1200% 100%;
+  background-position: var(--sp-pos, 50%) 0%;
+  transform: perspective(220px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--sc, 1));
+  transition: opacity 90ms ease, transform 120ms cubic-bezier(.2, .8, .2, 1);
+}
+.jic-3d.jic-sprite-on .jic-sprite {
+  opacity: 1;
+}
+.jic-3d.jic-sprite-on > img {
+  opacity: 0;
+}
+
+/* Tactile press bounce */
+.jic-3d.jic-press > img,
+.jic-3d.jic-press .jic-sprite {
+  transform: perspective(220px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(0.88);
+  transition-duration: 75ms;
+}
+
+/* Subtle idle shimmer ONLY on active nav items */
+@keyframes jicActiveShimmer {
+  0%, 100% { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2)) brightness(1); }
+  50%      { filter: drop-shadow(0 2px 6px rgba(212, 28, 36, 0.36)) brightness(1.12); }
+}
+.item.active .jic-3d:not(.jic-active) > img,
+.tab.on .jic-3d:not(.jic-active) > img {
+  animation: jicActiveShimmer 3.8s ease-in-out infinite;
+}
+[data-theme="jarvis"] .item.active .jic-3d:not(.jic-active) > img,
+[data-theme="jarvis"] .tab.on .jic-3d:not(.jic-active) > img {
+  animation: jicActiveShimmerCyan 3.8s ease-in-out infinite;
+}
+@keyframes jicActiveShimmerCyan {
+  0%, 100% { filter: drop-shadow(0 2px 4px rgba(0, 216, 255, 0.22)) brightness(1); }
+  50%      { filter: drop-shadow(0 2px 8px rgba(0, 216, 255, 0.55)) brightness(1.16); }
+}
+
+/* ── 3. JARVIS THEME ONLY: Glazed 3D Glassy Panels + Technical Nerves ────── */
+#jarvisNerves {
+  display: none;
+}
+[data-theme="jarvis"] #jarvisNerves {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+[data-theme="jarvis"] #app,
+[data-theme="jarvis"] #modal {
+  position: relative;
+  z-index: 1;
+}
+
+/* Frosted 3D Glassy Sidebar & Topbar */
+[data-theme="jarvis"] #sidebar {
+  background: linear-gradient(165deg, rgba(8, 22, 38, 0.66), rgba(4, 13, 25, 0.78)) !important;
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-right: 1px solid rgba(0, 216, 255, 0.26) !important;
+  box-shadow: inset -1px 0 0 rgba(120, 240, 255, 0.14), 8px 0 32px rgba(0, 6, 18, 0.55) !important;
+}
+[data-theme="jarvis"] #topbar {
+  background: linear-gradient(180deg, rgba(9, 24, 42, 0.72), rgba(5, 14, 28, 0.62)) !important;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid rgba(0, 216, 255, 0.22) !important;
+  box-shadow: inset 0 -1px 0 rgba(120, 240, 255, 0.1), 0 6px 24px rgba(0, 8, 20, 0.42) !important;
+}
+
+/* Glazed 3D HUD Readout Panels with cursor parallax + specular edge highlights */
+[data-theme="jarvis"] .hud-panel {
+  background: linear-gradient(145deg, rgba(12, 34, 58, 0.58), rgba(4, 15, 30, 0.74)) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(0, 216, 255, 0.34) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(180, 248, 255, 0.28),
+    inset 0 0 24px rgba(0, 216, 255, 0.08),
+    0 14px 36px rgba(0, 6, 18, 0.58),
+    0 0 22px rgba(0, 216, 255, 0.12) !important;
+  transform: perspective(900px) rotateX(var(--jpy, 0deg)) rotateY(var(--jpx, 0deg)) translateZ(0);
+  transition: transform 220ms cubic-bezier(.2, .8, .2, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+[data-theme="jarvis"] .hud-panel:hover {
+  border-color: rgba(110, 240, 255, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(210, 252, 255, 0.42),
+    inset 0 0 30px rgba(0, 216, 255, 0.14),
+    0 18px 42px rgba(0, 8, 22, 0.68),
+    0 0 30px rgba(0, 216, 255, 0.24) !important;
+}
+
+/* Glazed 3D Modals, Cards, Chat Bubbles & Composer */
+[data-theme="jarvis"] .card,
+[data-theme="jarvis"] #composer,
+[data-theme="jarvis"] .msg .bubble,
+[data-theme="jarvis"] .jarvis-hero .sugg button {
+  background: linear-gradient(150deg, rgba(10, 28, 48, 0.64), rgba(5, 16, 30, 0.78)) !important;
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(0, 216, 255, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(170, 245, 255, 0.22),
+    inset 0 0 18px rgba(0, 216, 255, 0.06),
+    0 12px 32px rgba(0, 6, 18, 0.52) !important;
+}
+[data-theme="jarvis"] .msg.user .bubble {
+  background: linear-gradient(145deg, rgba(0, 110, 148, 0.42), rgba(7, 34, 58, 0.74)) !important;
+  border-color: rgba(0, 224, 255, 0.42) !important;
+}
+[data-theme="jarvis"] .jarvis-hero .sugg button:hover {
+  border-color: rgba(110, 242, 255, 0.62) !important;
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(200, 250, 255, 0.35),
+    0 10px 26px rgba(0, 180, 255, 0.22) !important;
+}
+
+/* ── 4. Reduce effects & prefers-reduced-motion ──────────────────────────── */
+[data-reduce-effects="1"] .jic-3d > img,
+[data-reduce-effects="1"] .jic-3d .jic-sprite,
+[data-reduce-effects="1"] .hud-panel {
+  transform: none !important;
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+[data-reduce-effects="1"] .jic-3d::after,
+[data-reduce-effects="1"] .jic-3d .jic-sprite {
+  display: none !important;
+}
+[data-reduce-effects="1"] .jic-3d.jic-sprite-on > img {
+  opacity: 1 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .jic-3d > img, .jic-3d .jic-sprite, .hud-panel {
+    transform: none !important;
+    animation: none !important;
+  }
+  .jic-3d::after, .jic-3d .jic-sprite {
+    display: none !important;
+  }
+  .jic-3d.jic-sprite-on > img {
+    opacity: 1 !important;
+  }
+}

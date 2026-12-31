@@ -146,8 +146,14 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     const href = use && (use.getAttribute("href") || use.getAttribute("xlink:href") || "");
     const name = href.startsWith("#i-") ? href.slice(3) : "";
     if (!known.has(name)) return;
+    const wrap = document.createElement("span");
+    const baseCls = (svg.getAttribute("class") || "jic").trim();
+    wrap.className = baseCls + " jic-3d";
+    wrap.setAttribute("aria-hidden", "true");
+    wrap.dataset.iconName = name;
+    wrap.dataset.jiv3d = "1";
     const img = document.createElement("img");
-    img.className = (svg.getAttribute("class") || "jic") + " jic3d";
+    img.className = "jic3d";
     img.alt = "";
     img.setAttribute("aria-hidden", "true");
     img.draggable = false;
@@ -157,20 +163,23 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     img.src = srcFor(name, px);
     const dir = baseDir(); img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
     img.sizes = Math.max(16, px) + "px";
-    img.onerror = () => { img.replaceWith(svg); svg.dataset.jiv3d = ""; };
-    svg.replaceWith(img);
+    img.onerror = () => { wrap.replaceWith(svg); svg.dataset.jiv3d = ""; };
+    wrap.appendChild(img);
+    svg.replaceWith(wrap);
   }
-  function restore(img) {
-    const name = img.dataset.icon;
+  function restore(node) {
+    const wrap = node.classList && node.classList.contains("jic-3d") ? node : node.closest && node.closest(".jic-3d");
+    const target = wrap || node;
+    const name = target.dataset.iconName || node.dataset.icon;
     if (!known.has(name)) return;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", (img.getAttribute("class") || "jic").replace(/\bjic3d\b/g, "").trim());
+    svg.setAttribute("class", (target.getAttribute("class") || "jic").replace(/\bjic-3d\b|\bjic3d\b/g, "").trim() || "jic");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
     const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
     use.setAttribute("href", "#i-" + name);
     svg.appendChild(use);
-    img.replaceWith(svg);
+    target.replaceWith(svg);
   }
   function apply(root) {
     const scope = root && root.querySelectorAll ? root : document;
@@ -179,7 +188,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       scope.querySelectorAll("svg.jic").forEach(upgrade);
     } else {
       if (scope.matches && scope.matches("img.jic3d")) restore(scope);
-      scope.querySelectorAll("img.jic3d").forEach(restore);
+      scope.querySelectorAll("span.jic-3d, img.jic3d").forEach(restore);
     }
     document.querySelectorAll(".brand img, .boot-j").forEach(img => {
       img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : iconTheme === "ivory" ? "/static/icon-ivory.png" : "/static/icon.png") : "/static/icon.svg";

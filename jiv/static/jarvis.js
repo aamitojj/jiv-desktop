@@ -137,6 +137,7 @@
     if (tag) tag.textContent = { idle: 'STANDBY · CLICK TO SPEAK', listening: 'LISTENING…', thinking: 'PROCESSING…', speaking: 'SPEAKING…' }[J.state] || J.state.toUpperCase();
     const stEl = document.getElementById('hudVoiceState');
     if (stEl) stEl.textContent = J.state.toUpperCase();
+    window.dispatchEvent(new CustomEvent('jiv:orb-state', { detail: { state: J.state } }));
   }
 
   function setOrbLevel(rms) {
@@ -144,6 +145,7 @@
     if (!main) return;
     const scale = (1.0 + Math.min(0.28, (Number(rms) || 0) * 1.9)).toFixed(3);
     main.style.setProperty('--orb-scale', scale);
+    window.dispatchEvent(new CustomEvent('jiv:orb-state', { detail: { state: J.state, level: Number(rms) || 0 } }));
   }
 
   function onOrbClick() {

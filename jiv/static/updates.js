@@ -209,7 +209,8 @@ async function openUpdates(focusId) {
   const st = u.state || {}; const c = u.check;
   const stateMsg = st.status === "rolled_back" ? `<div class="err">${icon("undo")} ${esc(st.message)}</div>` : st.status === "ok" && st.message ? `<div class="notice ok-note">${icon("check")} ${esc(st.message)}</div>` : st.status === "failed" ? `<div class="err">${esc(st.message)}</div>` : "";
   const hrs = [[1, "every hour"], [3, "every 3 hours"], [6, "every 6 hours (default)"], [12, "every 12 hours"], [24, "daily"], [72, "every 3 days"], [168, "weekly"]];
-  modal(`<div class="wiz-head"><h2>${icon("up")} Updates</h2><button class="icon" data-close="1">${icon("x")}</button></div>
+  modal(`<div class="wiz-head"><h2>${icon("up")} About &amp; Updates</h2><button class="icon" data-close="1">${icon("x")}</button></div>
+   <div class="jiv-about-card"><div class="jlogo3d-slot" data-logo3d="about" data-size="56"><img class="jlogo3d-fallback" src="/static/icon-ivory.png" alt=""></div><div class="about-meta"><b>Jiv Desktop v${esc(u.version)}</b><span>Local-first AI assistant · Live 3D hardware-accelerated emblems &amp; icons</span></div></div>
    <div class="statusline">Installed version <b>${esc(u.version)}</b>${u.layout && u.layout.installed ? ` <span class="muted small">· installed app in ${esc(u.layout.root)}</span>` : ""}${u.frozen ? ' <span class="tag warn">packaged .exe/.app – updates need a rebuild</span>' : ""}${!u.restart_supported && !u.frozen ? ' <span class="muted small">(restart manually after updating)</span>' : ""}</div>
    ${stateMsg}${u.notice && u.notice.message ? `<div class="notice">${icon("bell")} ${esc(u.notice.message)}</div>` : ""}
    <div id="uPanel"></div>
