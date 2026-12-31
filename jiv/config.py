@@ -23,7 +23,8 @@ DEFAULTS = {
     "theme": "ivory",           # 1.19.0: ivory (default) | jarvis | dark | light
     "ivory_migrated": False,
     "ivory_notice_pending": False,
-    "reduce_effects": False,     # 1.18.0: GPU-cheap mode (disables animations/scanlines/blur)
+    "reduce_effects": False,
+    "glow_intensity": "high",   # 1.20.2: low | medium | high     # 1.18.0: GPU-cheap mode (disables animations/scanlines/blur)
     "butler_greeting": True,     # 1.18.0: toggleable butler greeting ("Good morning, sir.")
     "form_of_address": "sir",    # 1.18.0: editable form of address for butler greeting
     "icon_style": "3d",          # 1.16.0: 3d (default) | line

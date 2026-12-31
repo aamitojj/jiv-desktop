@@ -99,6 +99,7 @@ async def settings(req: Request):
     if d.get("think_mode") not in (None, "off", "auto", "on"): d.pop("think_mode")
     if "icon_style" in d and d.get("icon_style") not in ("3d", "line"): d.pop("icon_style")
     if "theme" in d and d.get("theme") not in ("ivory", "jarvis", "dark", "light"): d.pop("theme")
+    if "glow_intensity" in d and d.get("glow_intensity") not in ("low", "medium", "high"): d.pop("glow_intensity")
     if "ivory_notice_pending" in d: d["ivory_notice_pending"] = bool(d["ivory_notice_pending"])
     if "form_of_address" in d: d["form_of_address"] = str(d.get("form_of_address") or "").strip()[:40]
     if "open_in" in d and d.get("open_in") not in ("window", "browser"): d.pop("open_in")

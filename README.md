@@ -2,6 +2,11 @@
 
 Your own AI agent for **Windows and macOS** (Linux works too). Jiv runs on your PC, connects to any open-source AI (Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, or cloud services like OpenRouter, Groq and Together), chats with you like a modern assistant, uses tools on your computer **only with your permission**, and can create and manage more agents when you ask.
 
+## What's new in v1.20.2
+- **Vivid glow:** Ivory keeps the off-white base, with a brighter red bloom around icons, the logo and the orb, glowing primary-button edges, and neon text glow on headings, the wordmark, section labels and HUD readouts (cyan in Jarvis). Glow intensity is Low / Medium / High in Settings (default High).
+- **Close buttons:** clicks on the 3D X icon now close dialogs. Settings has a header X. Esc still closes dialogs.
+- **Colibri:** the provider option is labelled as the local Colibri engine, a Colibri button beside the provider list jumps to its panel, and Manage models links to Colibri settings.
+
 ## What's new in v1.20.1
 - **Visible live icon glow:** every icon has a staggered breathing glow (red in Ivory, Red HUD and Light; cyan in Jarvis), a brighter hover/focus flare, and a click flash and ring. Reduce effects keeps a static gentle glow.
 - **Deep red metal:** red icons, animation sprites, the J logo and red orb accents now use deep oxblood red with vivid surrounding bloom. Jarvis remains cyan.

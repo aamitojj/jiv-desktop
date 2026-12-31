@@ -230,3 +230,124 @@ svg.jic {
   }
   .jlogo3d-slot::before { opacity: .78 !important; }
 }
+
+/* Jiv 1.20.2 — vivid glow, neon text, tunable intensity.
+   Uses text-shadow, box-shadow, opacity and mask-image, all supported by WebView2. */
+:root { --glow-k: 1; --neon: #FF1A2B; --neon-hot: #E10600; }
+html[data-glow="low"] { --glow-k: .55; }
+html[data-glow="medium"] { --glow-k: .8; }
+html[data-glow="high"], html:not([data-glow]) { --glow-k: 1; }
+
+:root, [data-theme="ivory"], [data-theme="dark"], [data-theme="light"] {
+  --icon-glow: #FF1A2B;
+  --icon-glow-soft: rgba(255, 26, 43, .72);
+}
+[data-theme="jarvis"] {
+  --icon-glow: #2ef0ff;
+  --icon-glow-soft: rgba(46, 240, 255, .75);
+}
+
+/* Idle breathing never drops below a clearly lit level. */
+.jic-glow > .jic-glow-base { opacity: 1; }
+@keyframes jicGlowBreathe {
+  0%, 100% { opacity: .9; transform: scale(.98); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+html[data-glow="low"] .jic-glow > .jic-glow-base { opacity: .72; }
+html[data-glow="medium"] .jic-glow > .jic-glow-base { opacity: .9; }
+.jic-3d > img.jic3d {
+  filter: drop-shadow(0 0 2px var(--icon-glow)) drop-shadow(0 0 7px var(--icon-glow-soft));
+}
+html[data-glow="low"] .jic-3d > img.jic3d {
+  filter: drop-shadow(0 0 1px var(--icon-glow-soft));
+}
+
+.jlogo3d-slot::before { opacity: .95; }
+@keyframes jicLogoBreathe {
+  0%,100% { opacity: .82; transform: scale(.98); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.jlogo3d-slot > canvas.jlogo3d-canvas,
+.jlogo3d-slot > img.jlogo3d-fallback {
+  filter: drop-shadow(0 0 4px var(--icon-glow)) drop-shadow(0 0 12px var(--icon-glow)) drop-shadow(0 0 22px var(--icon-glow-soft));
+}
+
+/* Neon text. Body copy is intentionally excluded so it stays readable. */
+:root {
+  --text-glow: 0 0 6px rgba(255, 26, 43, .85), 0 0 16px rgba(225, 6, 0, .55), 0 0 28px rgba(255, 26, 43, .35);
+}
+[data-theme="jarvis"] {
+  --text-glow: 0 0 6px rgba(46, 240, 255, .9), 0 0 16px rgba(0, 216, 255, .6), 0 0 30px rgba(0, 190, 255, .4);
+}
+html[data-glow="low"] { --text-glow-scale: .45; }
+.jarvis-greeting,
+.brand > span,
+.sec-title,
+.hud-title,
+.card h2,
+.card h3,
+#sidebar .item.active,
+#sidebar .agent.active,
+.hud-readout,
+.hud-val,
+.orb-state-tag {
+  text-shadow: var(--text-glow);
+}
+html[data-glow="low"] :is(.jarvis-greeting, .brand > span, .sec-title, .hud-title, .card h2, .card h3, .orb-state-tag) {
+  text-shadow: 0 0 4px rgba(255, 26, 43, .35);
+}
+html[data-glow="low"][data-theme="jarvis"] :is(.jarvis-greeting, .brand > span, .sec-title, .hud-title, .card h2, .card h3, .orb-state-tag) {
+  text-shadow: 0 0 4px rgba(46, 240, 255, .4);
+}
+html[data-glow="medium"] :is(.jarvis-greeting, .brand > span, .sec-title, .hud-title, .card h2, .card h3, .orb-state-tag) {
+  text-shadow: 0 0 5px rgba(255, 26, 43, .6), 0 0 12px rgba(225, 6, 0, .35);
+}
+html[data-glow="medium"][data-theme="jarvis"] :is(.jarvis-greeting, .brand > span, .sec-title, .hud-title, .card h2, .card h3, .orb-state-tag) {
+  text-shadow: 0 0 5px rgba(46, 240, 255, .65), 0 0 12px rgba(0, 216, 255, .4);
+}
+
+[data-theme="ivory"] .jarvis-greeting {
+  color: #8E0A12;
+  text-shadow: var(--text-glow);
+}
+[data-theme="ivory"] .brand > span { color: #7A0A10; }
+[data-theme="ivory"] .sec-title { color: #9A1018; }
+[data-theme="ivory"] .hud-title { color: #B10E16; }
+
+/* Primary buttons: glowing red edge */
+[data-theme="ivory"] button.primary,
+[data-theme="ivory"] .primary {
+  background: linear-gradient(180deg, #FF1A2B, #E10600) !important;
+  border: 1px solid #FF4A55 !important;
+  box-shadow: 0 0 0 1px rgba(255, 26, 43, .85), 0 0 10px rgba(255, 26, 43, .75), 0 0 22px rgba(225, 6, 0, .45) !important;
+}
+[data-theme="ivory"] #newChat,
+[data-theme="ivory"] #send {
+  box-shadow: 0 0 0 1px rgba(255, 40, 55, .9), 0 0 12px rgba(255, 26, 43, .8), 0 0 26px rgba(225, 6, 0, .45) !important;
+}
+
+/* Orb bloom */
+:root:not([data-theme="jarvis"]) .jarvis-orb {
+  background: radial-gradient(circle, rgba(255, 26, 43, .42) 0%, rgba(225, 6, 0, .18) 48%, transparent 74%);
+  filter: drop-shadow(0 0 8px rgba(255, 26, 43, .9)) drop-shadow(0 0 22px rgba(225, 6, 0, .55));
+}
+[data-theme="jarvis"] .jarvis-orb {
+  filter: drop-shadow(0 0 8px rgba(46, 240, 255, .95)) drop-shadow(0 0 22px rgba(0, 200, 255, .6)) saturate(1.35) brightness(1.12);
+}
+[data-theme="jarvis"] .jic-3d > img.jic3d {
+  filter: drop-shadow(0 0 3px #2ef0ff) drop-shadow(0 0 9px rgba(46, 240, 255, .8));
+}
+
+/* Reduce effects keeps a static glow. */
+[data-reduce-effects="1"] .jic-3d > .jic-glow > .jic-glow-base { opacity: .95 !important; }
+[data-reduce-effects="1"] .jlogo3d-slot::before { opacity: .9 !important; }
+@media (prefers-reduced-motion: reduce) {
+  .jic-3d > .jic-glow > .jic-glow-base { opacity: .95 !important; }
+  .jlogo3d-slot::before { opacity: .9 !important; }
+}
+
+.provider-pick { display: flex; gap: 8px; align-items: center; }
+.provider-pick select { flex: 1; }
+#s_colibriJump { white-space: nowrap; }
+
+.hud-v, #sidebar .item.active .lbl, #sidebar .item.active { text-shadow: var(--text-glow); }

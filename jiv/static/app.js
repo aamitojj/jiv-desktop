@@ -23,6 +23,7 @@ async function refresh() {
   if (!S.agentId || !S.state.agents.find(a => a.id === S.agentId)) S.agentId = S.state.agents[0].id;
   const _th = S.state.config.theme || "ivory";
   if (window.JivJarvis) JivJarvis.applyTheme(_th, !!S.state.config.reduce_effects); else document.documentElement.dataset.theme = _th;
+  document.documentElement.dataset.glow = ["low", "medium", "high"].includes(S.state.config.glow_intensity) ? S.state.config.glow_intensity : "high";
   const _in = $("#ivoryNotice");
   if (_in) {
     if (S.state.config.ivory_notice_pending && _th === "ivory") {
@@ -305,9 +306,10 @@ $("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
 
 async function openSettings() {
   const c = S.state.config, P = S.state.providers;
-  modal(`<h2>Settings</h2>
+  modal(`<div class="wiz-head"><h2>Settings</h2><button class="icon" data-close="1" title="Close" aria-label="Close settings">${icon("x")}</button></div>
   <h3>AI connection</h3>
-  <div class="row"><label>Provider</label><select id="s_provider">${Object.entries(P).map(([k, v]) => `<option value="${k}" ${k === c.provider ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select></div>
+  <div class="row"><label>Provider</label><div class="hstack provider-pick"><select id="s_provider">${Object.entries(P).map(([k, v]) => `<option value="${k}" ${k === c.provider ? "selected" : ""}>${esc(k === "colibri" ? "Colibri (local engine, 127.0.0.1:8000)" : v.label)}</option>`).join("")}</select><button type="button" class="ghost" id="s_colibriJump" title="Open Colibri settings">Colibri</button></div></div>
+  <div class="muted small" id="s_colibriHint">Colibri is a local OpenAI-compatible engine (default http://127.0.0.1:8000/v1). Choose it above, or open its panel below to detect, test and start it.</div>
   <div class="row"><label>Base URL</label><input id="s_base" value="${esc(c.base_url)}"></div>
   <div class="row"><label>API key</label><input id="s_key" type="password" placeholder="only for OpenRouter / Groq / Together etc." value="${esc(c.api_key)}"></div>
   <div class="row"><label>Model</label><div class="hstack"><select id="s_model" style="flex:1"><option>${esc(c.model || "")}</option></select><button id="s_refresh">↻ Models</button></div></div>
@@ -342,6 +344,7 @@ async function openSettings() {
   <h3>You</h3>
   <div class="row"><label>Your name</label><input id="s_user" value="${esc(c.user_name)}"></div>
   <div class="row"><label>Theme</label><select id="s_theme"><option value="ivory" ${(c.theme || "ivory") === "ivory" ? "selected" : ""}>Ivory (default)</option><option value="jarvis" ${c.theme === "jarvis" ? "selected" : ""}>Jarvis</option><option value="dark" ${c.theme === "dark" ? "selected" : ""}>Red HUD</option><option value="light" ${c.theme === "light" ? "selected" : ""}>Light</option></select></div>
+  <div class="row"><label for="s_glow">Glow intensity</label><div class="hstack"><input type="range" id="s_glow" min="0" max="2" step="1" value="${({"low":0,"medium":1,"high":2})[c.glow_intensity || "high"] ?? 2}"><span id="s_glow_lbl" class="small">${esc(({low:"Low",medium:"Medium",high:"High"})[c.glow_intensity || "high"] || "High")}</span><span class="muted small">Low · Medium · High</span></div></div>
   <div class="row"><label>Reduce effects</label><label class="hstack"><input type="checkbox" id="s_reduce" style="width:auto" ${c.reduce_effects ? "checked" : ""}> Disable HUD scanlines, ring animations &amp; glow (GPU-cheap mode)</label></div>
   <div class="row"><label>Butler greeting</label><div class="hstack" style="gap:10px;flex-wrap:wrap"><label class="hstack"><input type="checkbox" id="s_butler" style="width:auto" ${c.butler_greeting !== false ? "checked" : ""}> Use butler tone ("Good morning, sir.")</label><input id="s_addr" style="width:140px" placeholder="Address (e.g. sir)" value="${esc(c.form_of_address !== undefined ? c.form_of_address : "sir")}" aria-label="Form of address"></div></div>
   <div class="row"><label>Icon style</label><select id="s_icons"><option value="3d" ${(c.icon_style || "3d") === "3d" ? "selected" : ""}>3D (default)</option><option value="line" ${c.icon_style === "line" ? "selected" : ""}>Line</option></select></div>
@@ -354,7 +357,7 @@ async function openSettings() {
   <div class="row"><label>Answer length</label><div class="hstack"><select id="s_len">${[["auto", "Auto"], ["short", "Short"], ["normal", "Normal"], ["detailed", "Detailed"]].map(([k, l]) => `<option value="${k}" ${(c.answer_length || "auto") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
     <button data-openprompts="tuning">${icon("gear")} More: per-model tuning, self-check, long chats</button></div></div>
   <div class="row"><label>Prompts</label><div class="hstack"><button data-openprompts="library">${icon("wand")} Prompt library</button><button data-openprompts="improve">${icon("spark")} Improve a prompt</button><button data-openprompts="compare">${icon("flask")} Compare &amp; A/B</button></div></div>
-  <h3>Colibri</h3>
+  <h3 id="s_colibriHead">Colibri</h3>
   <div id="s_colibri"></div>
   <h3>Adult creative writing (18+)</h3>
   <div id="s_adult"></div>
@@ -393,11 +396,19 @@ async function openSettings() {
   $("#s_aa").querySelectorAll("[data-rmaa]").forEach(b => b.onclick = () => b.parentNode.remove());
   if (typeof adultSettingsMount === "function") adultSettingsMount();
   if (typeof colibriSettingsMount === "function") colibriSettingsMount();
+  const jump = $("#s_colibriJump");
+  if (jump) jump.onclick = () => { const h = $("#s_colibriHead"); if (h) h.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const glow = $("#s_glow");
+  if (glow) glow.oninput = () => {
+    const name = ["low", "medium", "high"][+glow.value] || "high";
+    document.documentElement.dataset.glow = name;
+    const lbl = $("#s_glow_lbl"); if (lbl) lbl.textContent = name[0].toUpperCase() + name.slice(1);
+  };
   if (typeof voiceSettingsMount === "function") voiceSettingsMount();
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,
-      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value, reduce_effects: $("#s_reduce").checked, butler_greeting: $("#s_butler").checked, form_of_address: $("#s_addr").value.trim(), icon_style: $("#s_icons").value, open_in: $("#s_openin").value,
+      answer_length: $("#s_len").value, think_mode: $("#s_think").value, quality_guard: $("#s_quality").checked, refusal_guard: $("#s_quality").checked, clarity_nudge: $("#s_clarify").checked, prompt_improve: $("#s_pimpr").checked, polish_english: $("#s_polish") ? $("#s_polish").checked : true, tips_dismissed: !$("#s_tips").checked, user_name: $("#s_user").value, theme: $("#s_theme").value, reduce_effects: $("#s_reduce").checked, glow_intensity: (["low","medium","high"][+$("#s_glow").value] || "high"), butler_greeting: $("#s_butler").checked, form_of_address: $("#s_addr").value.trim(), icon_style: $("#s_icons").value, open_in: $("#s_openin").value,
       custom_system_prompt: $("#s_custom").value, fallback_enabled: $("#s_fb").checked, fallback_models: $("#s_fbm").value, searx_url: ($("#s_searx") && $("#s_searx").value || "").trim(), always_allow: [...document.querySelectorAll("#s_aa .chip")].map(c => c.firstChild.textContent) } });
     closeModal(); await refresh(); if (!S.convId) emptyState();
   };
@@ -439,28 +450,37 @@ $("#openUpdates").onclick = () => openUpdates(); $("#updNotice").onclick = () =>
 $("#openSettings").onclick = openSettings; $("#openModels").onclick = () => openModels(); $("#openAudit").onclick = openAudit;
 $("#toggleTheme").onclick = async () => { const order = ["ivory", "jarvis", "dark", "light"]; const cur = S.state.config.theme || "ivory"; const next = order[(order.indexOf(cur) + 1) % order.length]; await api("/api/settings", { method: "POST", body: { theme: next } }); await refresh(); if (!S.convId) emptyState(); };
 document.addEventListener("click", e => {
-  const t = e.target;
+  // 1.20.2: icon glyphs (3D spans, images, glow layers) are children of the control.
+  // Resolve the control that owns the data-* attribute instead of testing e.target only.
+  const origin = e.target instanceof Element ? e.target : (e.target && e.target.parentElement);
+  if (!origin) return;
+  const owner = sel => origin.closest(sel);
+  let t = origin;
+  const copyBtn = owner(".copy");
+  if (copyBtn) { t = copyBtn; }
+  const closeBtn = owner("[data-close]");
+  if (closeBtn && !copyBtn) return closeModal();
   if (t.classList.contains("copy")) { navigator.clipboard.writeText(t.nextElementSibling.textContent); t.textContent = "Copied"; setTimeout(() => t.textContent = "Copy", 1200); return; }
-  if (t.dataset.close) return closeModal();
-  if (t.dataset.opensettings) return openSettings();
-  if (t.dataset.wizard) return openWizard();
-  if (t.dataset.setupcenter) return openSetupCenter();
-  if (t.dataset.sugg) return send(t.dataset.sugg);
-  if (t.dataset.regen) { const lu = [...document.querySelectorAll("#messages > .msg.user")].pop(); if (lu) removeAfter(lu, false); return send("", { regenerate: true }); }
-  if (t.dataset.editlast) return startEdit(t.closest(".msg.user"));
-  if (t.dataset.reconnect) { $("#connBanner").innerHTML = "Checking…"; return checkConn(); }
-  if (t.dataset.startollama) return (async () => { const host = document.createElement("div"); $("#connBanner").append(host);
+  if ((t = owner("[data-opensettings]"))) return openSettings();
+  if ((t = owner("[data-wizard]"))) return openWizard();
+  if ((t = owner("[data-setupcenter]"))) return openSetupCenter();
+  if ((t = owner("[data-sugg]"))) return send(t.dataset.sugg);
+  if ((t = owner("[data-regen]"))) { const lu = [...document.querySelectorAll("#messages > .msg.user")].pop(); if (lu) removeAfter(lu, false); return send("", { regenerate: true }); }
+  if ((t = owner("[data-editlast]"))) return startEdit(t.closest(".msg.user"));
+  if ((t = owner("[data-reconnect]"))) { $("#connBanner").innerHTML = "Checking…"; return checkConn(); }
+  if ((t = owner("[data-startollama]"))) return (async () => { const host = document.createElement("div"); $("#connBanner").append(host);
     if (!await askPermission(host, "Start the Ollama service", "ollama serve", "start_ollama", {})) return;
     $("#connBanner").innerHTML = "Starting Ollama…"; try { const r = await api("/api/ollama/start", { method: "POST", body: { approved: true } }); if (!r.ok) alert(r.message); } catch (e) { alert(e.message); } checkConn(); })();
-  if (t.dataset.openmodels) return openModels();
-  if (t.dataset.closebanner) { $("#connBanner").className = "hidden"; return; }
-  if (t.dataset.tryadult) { api("/api/settings", { method: "POST", body: { adult_model_suggested: true } }).then(() => quickSwitch("huihui_ai/qwen2.5-abliterate:3b").then(refresh)); return; }
-  if (t.dataset.dismissadult) { api("/api/settings", { method: "POST", body: { adult_model_suggested: true } }).then(refresh); $("#connBanner").className = "hidden"; return; }
-  if (t.dataset.closetips) { api("/api/settings", { method: "POST", body: { tips_dismissed: true } }).then(refresh); $("#tips").classList.add("hidden"); return; }
-  if (t.dataset.quick && !t.closest("#modal")) return quickSwitch(t.dataset.quick);
-  if (t.dataset.edit) { e.stopPropagation(); return openAgent(t.dataset.edit); }
-  if (t.dataset.ren) { const n = prompt("Rename conversation:"); if (n) api("/api/conversations/" + t.dataset.ren, { method: "PUT", body: { title: n } }).then(refresh); return; }
-  if (t.dataset.delc) { if (confirm("Delete this conversation?")) api("/api/conversations/" + t.dataset.delc, { method: "DELETE" }).then(async () => { if (S.convId === t.dataset.delc) S.convId = null; await refresh(); openConv(S.convId); }); return; }
+  if ((t = owner("[data-openmodels]"))) return openModels();
+  if ((t = owner("[data-closebanner]"))) { $("#connBanner").className = "hidden"; return; }
+  if ((t = owner("[data-tryadult]"))) { api("/api/settings", { method: "POST", body: { adult_model_suggested: true } }).then(() => quickSwitch("huihui_ai/qwen2.5-abliterate:3b").then(refresh)); return; }
+  if ((t = owner("[data-dismissadult]"))) { api("/api/settings", { method: "POST", body: { adult_model_suggested: true } }).then(refresh); $("#connBanner").className = "hidden"; return; }
+  if ((t = owner("[data-closetips]"))) { api("/api/settings", { method: "POST", body: { tips_dismissed: true } }).then(refresh); $("#tips").classList.add("hidden"); return; }
+  if ((t = owner("[data-quick]")) && !t.closest("#modal")) return quickSwitch(t.dataset.quick);
+  if ((t = owner("[data-edit]"))) { e.stopPropagation(); return openAgent(t.dataset.edit); }
+  if ((t = owner("[data-ren]"))) { const n = prompt("Rename conversation:"); if (n) api("/api/conversations/" + t.dataset.ren, { method: "PUT", body: { title: n } }).then(refresh); return; }
+  if ((t = owner("[data-delc]"))) { if (confirm("Delete this conversation?")) api("/api/conversations/" + t.dataset.delc, { method: "DELETE" }).then(async () => { if (S.convId === t.dataset.delc) S.convId = null; await refresh(); openConv(S.convId); }); return; }
+  t = origin;
   const ag = t.closest("[data-agent]"); if (ag && !S.busy) { S.agentId = ag.dataset.agent; S.convId = null; renderSidebar(); renderTop(); return openConv(null); }
   const cv = t.closest("[data-conv]"); if (cv && !S.busy) return openConv(cv.dataset.conv);
 });

@@ -81,9 +81,13 @@ function attachmentsHtml(metas) {
   return `<div class="msg-atts">${metas.map(m => m.kind === "image" && m.id ? `<a class="img-att" href="${rawUrl(m.id)}" target="_blank" rel="noopener"><img src="${rawUrl(m.id)}" alt="${esc(m.name)}"></a>` : chipHtml({ meta: m, status: m.needs_password ? "needs_password" : "ready" }, false)).join("")}</div>`;
 }
 document.addEventListener("click", e => {
-  const k = e.target.dataset && e.target.dataset.rmatt;
+  const origin = e.target instanceof Element ? e.target : (e.target && e.target.parentElement);
+  if (!origin) return;
+  const rm = origin.closest("[data-rmatt]");
+  const k = rm && rm.dataset.rmatt;
   if (k) { ATT.list = ATT.list.filter(a => a.key !== k); renderChips(); return; }
-  const uk = e.target.dataset && e.target.dataset.unlock;
+  const un = origin.closest("[data-unlock]");
+  const uk = un && un.dataset.unlock;
   if (uk) unlockAttachment(uk);
 });
 document.addEventListener("keydown", e => {

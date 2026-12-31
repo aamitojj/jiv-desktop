@@ -231,6 +231,7 @@ async function openModels() {
   const [st, ms, catList] = await Promise.all([api("/api/ollama/status"), api("/api/ollama/models"), api("/api/catalog").catch(() => [])]);
   const cat = Object.fromEntries(catList.map(c => [c.name, c]));
   modal(`<div class="wiz-head"><h2>📦 Manage models</h2><button class="icon" data-close="1">✕</button></div>
+   <div class="md-card" id="modelsColibri"><b>Colibri</b> <span class="muted small">Local OpenAI-compatible engine, default http://127.0.0.1:8000/v1. Not an Ollama model.</span> <button type="button" class="ghost" id="modelsColibriOpen">Open Colibri settings</button></div>
    <div class="statusline">${st.running ? `✅ Ollama ${esc(st.version)} running at ${esc(st.url)}` : st.installed ? "⚠️ Ollama installed but not running" : "⬇️ Ollama not installed"}
      ${st.running ? "" : '<button id="mWiz">Open Setup Wizard</button>'}</div>
    <table class="audit"><tr><th>Model</th><th>Size</th><th>Params</th><th>Quant</th><th></th></tr>
@@ -261,6 +262,7 @@ async function openModels() {
   if ($("#mUncFill")) $("#mUncFill").onclick = () => { $("#mName").value = "huihui_ai/qwen2.5-abliterate:3b"; $("#mName").focus(); };
   api("/api/setup/hardware").then(r => { const l = $("#mList"); if (l) l.innerHTML = [r.recommendation.recommended, ...r.recommendation.alternatives].filter(Boolean).map(m => `<option value="${esc(m.name)}">${esc(m.speed)} · ${fmtGB(m.size_gb)}${/NVIDIA/.test(m.vendor || "") ? " · by NVIDIA" : ""}</option>`).join(""); }).catch(() => { });
   if ($("#mWiz")) $("#mWiz").onclick = openWizard;
+  if ($("#modelsColibriOpen")) $("#modelsColibriOpen").onclick = async () => { await openSettings(); const h = $("#s_colibriHead"); if (h) h.scrollIntoView({ block: "start" }); };
   document.querySelectorAll("[data-use]").forEach(b => b.onclick = async () => { await api("/api/setup/finish", { method: "POST", body: { model: b.dataset.use } }); await refresh(); openModels(); });
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const n = b.dataset.del;
