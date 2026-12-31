@@ -26,6 +26,11 @@ def main():
     old, tmp = as_dir(a.old); new = Path(a.new)
     try:
         files, deletes = U.diff_trees(old, new)
+        # 1.15.0: never ship non-app folders; drop stale ones (e.g. screenshots/ from 1.14.0) from the delete list too,
+        # so updating never removes files a user may have put in such a folder.
+        def _non_app(rel): return rel.split("/", 1)[0] in U.NON_APP_DIRS
+        files = {r: b for r, b in files.items() if not _non_app(r)}
+        deletes = [r for r in deletes if not _non_app(r)]
         if not files and not deletes: sys.exit("No differences found.")
         files = U.with_version_file(files, a.version)  # always stamp the new version
         ch = Path(a.changelog_file).read_text() if a.changelog_file else a.changelog

@@ -13,6 +13,8 @@ from .config import data_dir
 
 APP_DIR = Path(os.environ.get("JIV_APP_DIR") or Path(__file__).resolve().parent.parent)
 EXCLUDE_DIRS = {".venv", "venv", "__pycache__", ".git", "build", "dist", "node_modules", ".pytest_cache"}
+# 1.15.0: repository folders that are not part of the installed app (the 1.14.0 all-in-one wrongly bundled screenshots/, ~7 MB).
+NON_APP_DIRS = {"screenshots", ".github", ".mypy_cache", ".ruff_cache", ".cache", "htmlcov"}
 EXCLUDE_SUFFIX = (".pyc", ".pyo", ".jivnew", ".jivold")
 # updater core + permission system: self-made (unsigned) updates may only touch these with the 'advanced' box ticked
 CORE_FILES = {"jiv/updater.py", "jiv/relaunch.py", "jiv/update_key.py", "jiv/agent.py", "jiv/server.py", "run.py"}
@@ -102,8 +104,11 @@ def iter_app_files(root=None):
     root = Path(root or APP_DIR)
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in EXCLUDE_DIRS and not d.startswith(".jiv")]
+        if Path(dp) == root:
+            dns[:] = [d for d in dns if d not in NON_APP_DIRS]
         for f in fns:
             if f.endswith(EXCLUDE_SUFFIX): continue
+            if Path(dp) == root and f in (".coverage", ".DS_Store"): continue
             full = Path(dp) / f
             yield full.relative_to(root).as_posix(), full
 

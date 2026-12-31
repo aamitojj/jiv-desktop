@@ -1,4 +1,8 @@
 # new readme
+## What's new in v1.15.0
+- **Model Finder (Setup Center):** finds uncensored / abliterated chat models on the Ollama library and Hugging Face (GGUF, installed with `ollama pull`, including `hf.co/...`), and NSFW image/video checkpoints on Hugging Face and Civitai when Adult Studio's 18+ opt-in is on. Shows size, fit, installed/missing, licence, source, downloads and updated date; **Find missing** lists what fits and isn't installed. Nothing downloads until you confirm with **Approve and Install**. Minor-related and face-swap/nudify models are excluded; NSFW checkpoints always bring the required local safety check.
+- **Packaging:** update packages no longer bundle `screenshots/` or other non-app folders.
+
 ## What's new in v1.14.0
 - **Full Security Audit & Code Quality Improvements:** Fixed runtime bugs in `/api/media/gpu-mode`, `http_post`, and `ComfyUI-MultiGPU` installation; removed `shell=True` command injection risks in `open_target` and `selfupdate`; added zip-slip checks, XML DOCTYPE/ENTITY rejection, Unicode homoglyph and zero-width hardening across adult/media/face-swap filters, expanded secret masking (`colibri_key`, `civitai_token`), closed unclosed `ZipFile` handles, added job-history memory pruning, and improved modal/chat ARIA and Escape-key accessibility.
 

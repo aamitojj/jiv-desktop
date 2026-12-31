@@ -26,6 +26,7 @@ try:
 except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
 from . import setup_center as SC, comfy as CM, media_safety as MS, faceswap as FS
+from . import model_finder as MF, devices as DV
 setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
 faceswap_mgr = FS.FaceSwapManager(media, db, cfg)
 RUNS: dict = {}
@@ -1708,6 +1709,141 @@ async def setup_center_uninstall(req: Request):
     res = await asyncio.to_thread(SC.uninstall_component, cid, idir)
     db.audit("SetupCenter", "setup_uninstall", {"id": cid, "dir": idir}, "ok" if res.get("ok") else "error", res.get("error", ""))
     return res
+
+# ---------------- Jiv 1.15.0: Model Finder (uncensored models, approval-gated installs) ----------------
+finder_jobs = MF.FinderJobs()
+_FINDER_LAST: dict = {"models": [], "raw": {}}
+
+async def _finder_context(install_dir=""):
+    from . import adult as AD_
+    idir = (install_dir or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    try: omodels = await OM.list_models(OURL())
+    except Exception: omodels = []
+    hw = await asyncio.to_thread(HW.detect)
+    gpus = await asyncio.to_thread(DV.list_gpus)
+    return idir, omodels, hw, gpus, bool(AD_.enabled(cfg))
+
+async def _finder_list(query="", install_dir="", refresh=False, missing_only=False):
+    idir, omodels, hw, gpus, adult_on = await _finder_context(install_dir)
+    models, meta = await MF.discover(query, adult_enabled=adult_on, civitai_token=cfg.get("civitai_token") or "", refresh=refresh)
+    rows, tier, excluded = MF.annotate(models, hw, gpus, omodels, idir, adult_on)
+    _FINDER_LAST["raw"] = {m["id"]: m for m in models}
+    if missing_only:
+        rows = [r for r in rows if not r["installed"] and r["fit"] in ("fits", "tight")]
+    from . import safety_classifier as SF
+    return {"ok": True, "models": rows, "meta": meta, "tier": tier, "install_dir": idir, "adult_enabled": adult_on,
+            "excluded": excluded, "civitai_token_set": bool(cfg.get("civitai_token")), "drives": SC.list_drives(),
+            "safety_classifier_ready": bool(SF.status(idir)["ready"]), "latest_job": finder_jobs.latest(),
+            "ollama_models": len(omodels)}
+
+@app.get("/api/setup/finder")
+async def finder_search(q: str = "", install_dir: str = "", refresh: int = 0, missing: int = 0):
+    if MF.search_blocked(q):
+        db.audit("ModelFinder", "finder_search", {"q": q[:80]}, "blocked", "blocked search term")
+        return {"ok": False, "blocked": True, "models": [],
+                "error": "This search is blocked: Jiv does not look for models involving minors or face-swap/nudify tools."}
+    return await _finder_list(q, install_dir, bool(refresh), bool(missing))
+
+async def _finder_resolve(ids, install_dir):
+    idir, omodels, hw, gpus, adult_on = await _finder_context(install_dir)
+    models, _meta = await MF.discover("", adult_enabled=adult_on, civitai_token=cfg.get("civitai_token") or "")
+    raw = {m["id"]: m for m in models}
+    raw.update({k: v for k, v in _FINDER_LAST["raw"].items() if k not in raw})
+    rows, tier, _ = MF.annotate(list(raw.values()), hw, gpus, omodels, idir, adult_on)
+    by_id = {r["id"]: r for r in rows}
+    chosen, rejected = [], []
+    for i in ids:
+        r = by_id.get(i)
+        if not r:
+            rejected.append({"id": i, "error": "Not available (unknown, blocked, or needs Adult Studio's 18+ opt-in)."})
+        elif r["installed"]:
+            rejected.append({"id": i, "error": "Already installed."})
+        else:
+            chosen.append(r)
+    return idir, tier, adult_on, chosen, rejected
+
+@app.post("/api/setup/finder/preview")
+async def finder_preview(req: Request):
+    """Step 1 of approval: returns the confirmation details (total size, target drive) and a one-time approval token."""
+    d = await req.json()
+    ids = [str(x) for x in (d.get("ids") or [])][:50]
+    idir, tier, adult_on, chosen, rejected = await _finder_resolve(ids, d.get("install_dir") or "")
+    if not chosen:
+        return {"ok": False, "error": "Nothing to install.", "rejected": rejected}
+    total = round(sum(float(r["size_gb"]) for r in chosen), 2)
+    nsfw = [r for r in chosen if r.get("adult_only")]
+    from . import safety_classifier as SF
+    extra = 0.0
+    if nsfw and not SF.status(idir)["ready"]:
+        extra = 0.9 + (0 if SF.comfy_python(idir) else 2.0)
+    probe = Path(idir)
+    while not probe.exists() and probe.parent != probe: probe = probe.parent
+    import shutil as _sh
+    free = round(_sh.disk_usage(probe).free / 1024 ** 3, 1)
+    need = round((total + extra) * 1.1 + 0.5, 2)
+    token = MF.make_approval([r["id"] for r in chosen], None, idir, adult_on)
+    return {"ok": True, "approval_token": token, "items": chosen, "rejected": rejected, "total_gb": total,
+            "extra_required_gb": round(extra, 2), "install_dir": idir, "drive": str(probe.anchor or probe),
+            "disk_free_gb": free, "disk_ok": free >= need, "disk_needed_gb": need,
+            "classifier_required": bool(nsfw and extra > 0)}
+
+@app.post("/api/setup/finder/install")
+async def finder_install(req: Request):
+    """Step 2: installs only with approved=true and the token from the confirmation."""
+    d = await req.json()
+    ids = [str(x) for x in (d.get("ids") or [])][:50]
+    idir = (d.get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    if d.get("approved") is not True:
+        db.audit("ModelFinder", "finder_install", {"ids": ids}, "denied", "no approval")
+        return JSONResponse({"ok": False, "error": "Approval required: review the confirmation and click Approve and Install."}, 403)
+    a, err = MF.take_approval(d.get("approval_token"), ids, idir)
+    if not a:
+        db.audit("ModelFinder", "finder_install", {"ids": ids}, "denied", err)
+        return JSONResponse({"ok": False, "error": err}, 403)
+    from . import adult as AD_
+    if a["adult"] and not AD_.enabled(cfg):
+        return JSONResponse({"ok": False, "error": "Adult Studio was switched off after approval. Review again."}, 403)
+    idir, tier, adult_on, chosen, rejected = await _finder_resolve(ids, idir)
+    if any(r.get("adult_only") for r in chosen) and not adult_on:
+        return JSONResponse({"ok": False, "error": "NSFW checkpoints need Adult Studio's 18+ opt-in."}, 403)
+    if not chosen:
+        return {"ok": False, "error": "Nothing to install.", "rejected": rejected}
+    need = sum(float(r["size_gb"]) for r in chosen)
+    try:
+        SC.check_disk_space(idir, int(need * 1024 ** 3))
+    except SC.DiskSpaceError as e:
+        return {"ok": False, "error": str(e)}
+    db.audit("ModelFinder", "finder_approve", {"ids": [r["id"] for r in chosen], "dir": idir, "total_gb": round(need, 2)}, "approved")
+    job = finder_jobs.start(chosen, idir, tier, OURL(), civitai_token=cfg.get("civitai_token") or "",
+                            audit_fn=lambda tool, args, dec: db.audit("ModelFinder", tool, args, dec),
+                            adult_enabled=adult_on, setup_jobs=setup_jobs)
+    return {"ok": True, "job": job, "rejected": rejected}
+
+@app.get("/api/setup/finder/job/{jid}")
+async def finder_job(jid: str):
+    j = finder_jobs.get(jid)
+    if not j: raise HTTPException(404, "job not found")
+    return j
+
+@app.post("/api/setup/finder/job/{jid}/cancel")
+async def finder_cancel(jid: str):
+    ok = finder_jobs.cancel(jid)
+    db.audit("ModelFinder", "finder_cancel", {"job": jid}, "ok" if ok else "error")
+    return {"ok": ok}
+
+@app.post("/api/setup/finder/uninstall")
+async def finder_uninstall(req: Request):
+    d = await req.json()
+    mid = str(d.get("id") or "")
+    idir, omodels, hw, gpus, adult_on = await _finder_context(d.get("install_dir") or "")
+    models, _ = await MF.discover("", adult_enabled=adult_on, civitai_token=cfg.get("civitai_token") or "")
+    raw = {m["id"]: m for m in models}
+    raw.update({k: v for k, v in _FINDER_LAST["raw"].items() if k not in raw})
+    rows, _, _ = MF.annotate(list(raw.values()), hw, gpus, omodels, idir, adult_on)
+    r = next((x for x in rows if x["id"] == mid), None)
+    if not r:
+        return {"ok": False, "error": "Unknown model."}
+    return await MF.uninstall(r, idir, OURL(), audit_fn=lambda tool, args, dec: db.audit("ModelFinder", tool, args, dec))
 
 @app.get("/api/media/status")
 async def media_status():
