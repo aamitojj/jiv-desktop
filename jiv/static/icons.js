@@ -181,6 +181,16 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       })
     : null;
 
+  // 1.20.3: choose artwork by CSS size, not screen density. A small icon on a
+  // high-DPI display must keep the same plate-free glyph as on a standard display.
+  function setIconSources(img, dir, name, px) {
+    if (img.dataset.iconSize === undefined) img.dataset.iconSize = String(px);
+    px = Number(img.dataset.iconSize) || px;
+    img.src = srcFor(name, px);
+    img.srcset = px <= 28
+      ? dir + "/" + name + "-24.webp 24w, " + dir + "/" + name + "-72-glyph.webp 72w"
+      : dir + "/" + name + "-48.webp 48w, " + dir + "/" + name + "-72.webp 72w, " + dir + "/" + name + "-96.webp 96w";
+  }
   function upgrade(svg) {
     if (!svg || svg.dataset.jiv3d === "1" || style !== "3d") return;
     const use = svg.querySelector("use");
@@ -201,8 +211,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
     img.dataset.icon = name;
     img.dataset.jiv3d = "1";
     const px = Math.round(svg.getBoundingClientRect().width) || 20;
-    img.src = srcFor(name, px);
-    const dir = baseDir(); img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
+    const dir = baseDir(); setIconSources(img, dir, name, px);
     img.sizes = Math.max(16, px) + "px";
     img.onerror = () => { wrap.replaceWith(svg); svg.dataset.jiv3d = ""; };
     const glow = document.createElement("span");
@@ -271,8 +280,7 @@ function icon(name, cls) { return `<svg class="jic ${cls || ""}" aria-hidden="tr
       const name = img.dataset.icon;
       if (!name) return;
       const px = Math.round(img.getBoundingClientRect().width) || 20;
-      img.src = srcFor(name, px);
-      img.srcset = `${dir}/${name}-24.webp 24w, ${dir}/${name}-48.webp 48w, ${dir}/${name}-72.webp 72w, ${dir}/${name}-96.webp 96w`;
+      setIconSources(img, dir, name, px);
     });
     document.querySelectorAll(".brand img, .boot-j").forEach(img => {
       img.src = style === "3d" ? (iconTheme === "jarvis" ? "/static/icon-cyan.png" : iconTheme === "ivory" ? "/static/icon-ivory.png" : "/static/icon.png") : "/static/icon.svg";

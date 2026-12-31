@@ -12,7 +12,7 @@ def start(theme):
     port = free_port()
     data = tempfile.mkdtemp(prefix="jiv-close-")
     (Path(data) / "config.json").write_text(json.dumps({
-        "theme": theme, "provider": "ollama", "base_url": "http://127.0.0.1:11434/v1",
+        "theme": theme, "ivory_migrated": True, "provider": "ollama", "base_url": "http://127.0.0.1:11434/v1",
         "model": "qwen2.5:7b", "onboarded": True, "setup_done": True, "tips_dismissed": False,
     }))
     env = dict(os.environ, JIV_DATA_DIR=data, JIV_PORT=str(port), JIV_NO_BROWSER="1")
@@ -68,6 +68,7 @@ def main():
                 pg = browser.new_page(viewport={"width": 1366, "height": 840})
                 pg.goto(url, wait_until="networkidle")
                 pg.wait_for_timeout(1800)
+                check(theme+' theme is active', pg.evaluate('() => document.documentElement.dataset.theme') == theme)
                 for name, sel in dialogs:
                     if pg.locator(sel).count() == 0:
                         check(f"{theme} {name} opener exists", False)

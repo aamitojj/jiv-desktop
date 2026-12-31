@@ -326,6 +326,11 @@ function spriteDirForTheme(theme) {
   return "/static/icons3d-sprites/";
 }
 
+function isSmallIcon(iconEl) {
+  const img = iconEl.querySelector(":scope > img.jic3d");
+  return !!img && Number(img.dataset.iconSize || 20) <= 28;
+}
+
 function ensureSpriteLayer(iconEl) {
   let sp = iconEl.querySelector(".jic-sprite");
   if (!sp) {
@@ -336,7 +341,9 @@ function ensureSpriteLayer(iconEl) {
   }
   const name = iconEl.dataset.iconName;
   if (!name) return sp;
-  const url = spriteDirForTheme(currentTheme()) + name + ".webp";
+  const url = isSmallIcon(iconEl)
+    ? (currentTheme() === "jarvis" ? "/static/icons3d-sprites-cyan/" : "/static/icons3d-sprites/") + name + "-glyph.webp"
+    : spriteDirForTheme(currentTheme()) + name + ".webp";
   if (sp.dataset.src !== url) {
     sp.dataset.src = url;
     if (loadedSprites.has(url)) {

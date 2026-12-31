@@ -351,3 +351,129 @@ html[data-glow="medium"][data-theme="jarvis"] :is(.jarvis-greeting, .brand > spa
 #s_colibriJump { white-space: nowrap; }
 
 .hud-v, #sidebar .item.active .lbl, #sidebar .item.active { text-shadow: var(--text-glow); }
+
+/* Jiv 1.20.3 — the generic HUD button clip-path cut both orb buttons into squares.
+   Static radial gradients replace the chained filters; no blur filters or new animations. */
+:root {
+  --bloom-rgb: 255, 26, 43;
+  --bloom-outer-rgb: 225, 6, 0;
+  --orb-bloom: 1;
+}
+[data-theme="jarvis"] {
+  --bloom-rgb: 0, 221, 255;
+  --bloom-outer-rgb: 0, 190, 255;
+}
+html[data-glow="low"] { --orb-bloom: .5; }
+html[data-glow="medium"] { --orb-bloom: .75; }
+
+html:root[data-theme] button.jarvis-orb,
+html:root[data-theme] button.jarvis-orb:hover,
+html:root[data-theme] button.jarvis-orb:focus-visible {
+  -webkit-clip-path: none;
+  clip-path: none;
+  border-radius: 50%;
+  overflow: visible;
+  background: transparent;
+  filter: none;
+  box-shadow: none;
+  isolation: isolate;
+}
+html:root[data-theme] button.top-orb-btn,
+html:root[data-theme] button.top-orb-btn:hover {
+  -webkit-clip-path: none;
+  clip-path: none;
+  border-radius: 50%;
+  overflow: visible;
+  filter: none;
+  isolation: isolate;
+}
+html:root[data-theme] button.top-orb-btn {
+  background: radial-gradient(circle closest-side, rgba(var(--bloom-rgb), .22) 0%, rgba(var(--bloom-rgb), .08) 65%, rgba(var(--bloom-rgb), 0) 100%);
+  border-color: rgba(var(--bloom-rgb), .65);
+  box-shadow: none;
+}
+html:root[data-theme] button.top-orb-btn[data-state="listening"] {
+  border-color: var(--icon-glow);
+}
+
+html:root .jarvis-orb::before,
+html:root .top-orb-btn::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side,
+    rgba(var(--bloom-rgb), .55) 0%,
+    rgba(var(--bloom-rgb), .45) 22%,
+    rgba(var(--bloom-rgb), .30) 42%,
+    rgba(var(--bloom-outer-rgb), .16) 62%,
+    rgba(var(--bloom-outer-rgb), .06) 80%,
+    rgba(var(--bloom-outer-rgb), .015) 92%,
+    rgba(var(--bloom-outer-rgb), 0) 100%);
+  opacity: var(--orb-bloom);
+}
+html:root .jarvis-orb::before { inset: -23%; }
+html:root .top-orb-btn::before { inset: -40%; }
+html:root .jarvis-orb > svg,
+html:root .top-orb-btn > svg {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  filter: none;
+}
+[data-theme="jarvis"] .jarvis-orb::before { opacity: min(1, calc(var(--orb-bloom) * 1.15)); }
+
+/* Logo: a single soft circular bloom behind the transparent canvas. */
+html:root .jlogo3d-slot { overflow: visible; }
+html:root .jlogo3d-slot::before {
+  inset: -40%;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side,
+    rgba(var(--bloom-rgb), .85) 0%,
+    rgba(var(--bloom-rgb), .65) 32%,
+    rgba(var(--bloom-rgb), .36) 55%,
+    rgba(var(--bloom-outer-rgb), .14) 75%,
+    rgba(var(--bloom-outer-rgb), .03) 90%,
+    rgba(var(--bloom-outer-rgb), 0) 100%);
+}
+html:root .jlogo3d-slot > canvas.jlogo3d-canvas,
+html:root .jlogo3d-slot > img.jlogo3d-fallback {
+  background: transparent;
+  filter: drop-shadow(0 0 2px var(--icon-glow));
+}
+html:root .jlogo3d-slot:hover::before,
+html:root .jlogo3d-slot:focus-visible::before { transform: scale(1.08); }
+
+/* Icons already have pre-baked, contour-shaped glows. Keep a tight contour and let
+   those pre-baked layers provide the bloom, instead of wide clipped drop shadows. */
+html:root .jic-3d > img.jic3d {
+  background: transparent;
+  filter: drop-shadow(0 0 1.5px var(--icon-glow)) drop-shadow(0 0 3px var(--icon-glow-soft));
+}
+html:root[data-glow="low"] .jic-3d > img.jic3d {
+  filter: drop-shadow(0 0 1px var(--icon-glow-soft));
+}
+html:root .jic-3d .jic-sprite {
+  border-radius: 0;
+  background-color: transparent;
+  filter: drop-shadow(0 0 2px var(--icon-glow-soft));
+}
+
+/* Let agent/conversation icon glows escape their row; long titles are still
+   truncated by .item .lbl. */
+html:root .item {
+  overflow: visible;
+  -webkit-clip-path: none;
+  clip-path: none;
+  position: relative;
+}
+html:root .chip-att {
+  overflow: visible;
+}
+
+/* Ivory's rounded primary buttons no longer lose their outer glow to the HUD clip. */
+html:root[data-theme="ivory"] button.primary {
+  -webkit-clip-path: none;
+  clip-path: none;
+}

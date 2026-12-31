@@ -2,6 +2,9 @@
 
 Your own AI agent for **Windows and macOS** (Linux works too). Jiv runs on your PC, connects to any open-source AI (Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, or cloud services like OpenRouter, Groq and Together), chats with you like a modern assistant, uses tools on your computer **only with your permission**, and can create and manage more agents when you ask.
 
+## What's new in v1.20.3
+- **Soft circular glow:** the main orb, the top-bar mini orb and the 3D J logo have soft circular blooms without square edges. Small icons retain plate-free 3D artwork on high-DPI screens and on hover.
+
 ## What's new in v1.20.2
 - **Vivid glow:** Ivory keeps the off-white base, with a brighter red bloom around icons, the logo and the orb, glowing primary-button edges, and neon text glow on headings, the wordmark, section labels and HUD readouts (cyan in Jarvis). Glow intensity is Low / Medium / High in Settings (default High).
 - **Close buttons:** clicks on the 3D X icon now close dialogs. Settings has a header X. Esc still closes dialogs.
