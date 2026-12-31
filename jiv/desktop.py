@@ -289,9 +289,11 @@ def _grant_local_media(window, local_origin):
         def on_permission(sender, args):
             uri = str(args.Uri)
             kind = str(args.PermissionKind)
-            if uri.startswith(local_origin) and ("Camera" in kind or "Microphone" in kind):
+            is_local = not external_url(uri, local_origin)
+            is_media = ("Camera" in kind or "Microphone" in kind or kind in ("1", "2"))
+            if is_local and is_media:
                 args.State = 1  # CoreWebView2PermissionState.Allow
-            elif not uri.startswith(local_origin):
+            elif not is_local:
                 args.State = 2  # Deny
 
         core.PermissionRequested += on_permission

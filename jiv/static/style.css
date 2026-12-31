@@ -603,3 +603,22 @@ button .jic3d{margin-right:2px}
 button.icon .jic3d{margin:0}
 .side-foot img.jic3d{width:1.8em;height:1.8em}
 .brand img{width:34px;height:34px;object-fit:contain}
+
+/* Jiv 1.17.0: Voice controls, live mic indicator, and speech status bar */
+.voice-bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; margin: 0 16px 6px; border: 1px solid rgba(255, 59, 48, 0.45); background: rgba(255, 42, 32, 0.08); border-radius: 8px; font-size: 13px; }
+.voice-bar[data-mode="speaking"] { border-color: rgba(255, 160, 64, 0.5); background: rgba(255, 160, 64, 0.08); }
+.voice-bar[data-mode="error"] { border-color: rgba(255, 70, 70, 0.7); background: rgba(255, 50, 50, 0.14); }
+.voice-bar[data-mode="info"] { border-color: var(--line, #2a2a2e); background: rgba(255, 255, 255, 0.04); }
+.voice-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; flex: 0 0 auto; }
+.voice-bar[data-mode="listening"] .voice-dot, .voice-wake-badge .jic { animation: jivVoicePulse 1.1s ease-in-out infinite; }
+.voice-bar[data-mode="speaking"] .voice-dot { background: #ff9f0a; animation: jivVoicePulse 0.9s ease-in-out infinite; }
+.voice-bar[data-mode="transcribing"] .voice-dot { background: #5ac8fa; animation: jivVoicePulse 0.7s ease-in-out infinite; }
+.voice-meter { width: 72px; height: 6px; background: rgba(255, 255, 255, 0.12); border-radius: 3px; overflow: hidden; flex: 0 0 auto; }
+.voice-meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ff3b30, #ff9f0a); transition: width 70ms linear; }
+.voice-bar[data-mode="speaking"] .voice-meter, .voice-bar[data-mode="info"] .voice-meter, .voice-bar[data-mode="error"] .voice-meter { display: none; }
+#voiceBarText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-btn.voice-live { background: rgba(255, 45, 32, 0.25) !important; border-color: #ff3b30 !important; box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.35); }
+.voice-btn.voice-on { background: rgba(255, 59, 48, 0.18) !important; border-color: rgba(255, 59, 48, 0.65) !important; }
+.voice-wake-badge { display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 42, 32, 0.2); border: 1px solid rgba(255, 59, 48, 0.6); color: #ff8a80; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+.voice-confirm-note { margin-top: 6px; color: #ff9f0a; }
+@keyframes jivVoicePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.88); } }

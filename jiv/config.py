@@ -58,7 +58,20 @@ DEFAULTS = {
     "install_drive_memory": {},              # 1.15.1: remembered {drive, folder}; Jiv still asks before every install
     "ollama_program_dir": "",                # 1.15.1: Windows location of the Ollama program installed by Jiv
     "ollama_models_dir": "",                 # 1.15.1: OLLAMA_MODELS for the Ollama server Jiv starts
-    "media_install_dirs": [],                # 1.15.1: previous media folders, kept in place when another drive is chosen
+    "media_install_dirs": [],                # 1.15.1: previous media install dirs
+    "voice_enabled": True,                   # 1.17.0: show mic button & voice controls
+    "voice_speak_replies": "voice_only",     # 1.17.0: off | voice_only (default) | always
+    "voice_stt_engine": "auto",              # 1.17.0: auto | faster_whisper | vosk | browser
+    "voice_stt_model": "auto",               # 1.17.0: auto | tiny | base | small
+    "voice_language": "auto",                # 1.17.0: auto | en | hi | hinglish
+    "voice_tts_engine": "auto",              # 1.17.0: auto | piper | sapi | browser
+    "voice_tts_voice": "auto",               # 1.17.0: auto | en_US-lessac-medium | hi_IN-pratham-medium | system voice
+    "voice_speed": 1.0,                      # 1.17.0: 0.6 - 1.8
+    "voice_input_device": "default",         # 1.17.0: browser audioinput deviceId
+    "voice_wake_word": False,                # 1.17.0: OFF by default; opt-in "Hey Jiv"
+    "voice_hands_free": False,               # 1.17.0: OFF by default; listen again after speaking
+    "voice_vad_silence_ms": 1300,            # 1.17.0: silence ms before ending utterance
+    "voice_install_dir": "",                 # 1.17.0: user-chosen drive/folder for voice models
     "media_install_dir": "",                 # 1.12.0: chosen drive/folder for ComfyUI and image/video models
     "civitai_token": "",                     # 1.12.0: optional user-supplied Civitai API token (never required)
     "gpu_ratio": "",              # 1.10.0: llama.cpp --tensor-split, e.g. "3,1"  # 1.10.0: "don't show again" for the hardware heads-up     # 1.10.0: a technical failure of the selected model may fall back to a running Colibri (never on a refusal)

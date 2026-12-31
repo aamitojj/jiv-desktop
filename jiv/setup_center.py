@@ -222,6 +222,34 @@ COMPONENTS = [
      "optional": True,
      "warning": "Needs ~8 GB+ VRAM for smooth 480p/512p clips; slower with CPU offload on 6 GB cards.",
      "note": "Fast distilled 2B video model supporting text-to-video and image-to-video."},
+    # ---- Local Voice (STT + TTS) components (1.17.0) ----
+    {"id": "voice_stt_engine", "kind": "voice_stt_engine", "name": "Voice Engine (faster-whisper + Piper TTS)",
+     "size_gb": 0.18, "extract_gb": 0.35, "license": "MIT (faster-whisper / Piper)", "tiers": [], "optional": True,
+     "note": "Offline speech-to-text (faster-whisper, CPU or CUDA) and neural voice engine (Piper) in an isolated local venv."},
+    {"id": "whisper_tiny", "kind": "voice_whisper", "whisper_model": "tiny", "repo": "Systran/faster-whisper-tiny",
+     "name": "Whisper Tiny — Offline Speech Recognition", "size_gb": 0.08, "extract_gb": 0.08, "license": "MIT",
+     "tiers": ["cpu_only"], "optional": True,
+     "note": "Fastest offline STT (~75 MB). Supports English, Hindi & Hinglish on any CPU."},
+    {"id": "whisper_base", "kind": "voice_whisper", "whisper_model": "base", "repo": "Systran/faster-whisper-base",
+     "name": "Whisper Base — Offline Speech Recognition", "size_gb": 0.15, "extract_gb": 0.15, "license": "MIT",
+     "tiers": ["vram_4"], "optional": True,
+     "note": "Recommended offline STT (~145 MB) for English, Hindi & Hinglish on 4 GB GPU / 8 GB RAM."},
+    {"id": "whisper_small", "kind": "voice_whisper", "whisper_model": "small", "repo": "Systran/faster-whisper-small",
+     "name": "Whisper Small — Offline Speech Recognition", "size_gb": 0.47, "extract_gb": 0.47, "license": "MIT",
+     "tiers": ["vram_6_8", "vram_12", "vram_16plus", "apple_silicon"], "optional": True,
+     "note": "Higher accuracy offline STT (~465 MB) for Hindi & Hinglish on 6+ GB GPU / 16+ GB RAM."},
+    {"id": "vosk_en_in", "kind": "voice_vosk", "name": "Vosk Small Indian English (lightweight STT fallback)",
+     "size_gb": 0.04, "extract_gb": 0.08, "license": "Apache-2.0", "tiers": [], "optional": True,
+     "url": "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip",
+     "note": "Ultra-light 36 MB offline CPU fallback if faster-whisper is not used."},
+    {"id": "piper_en", "kind": "voice_piper", "voice_id": "en_US-lessac-medium",
+     "name": "Piper English Voice (Lessac, offline TTS)", "size_gb": 0.06, "extract_gb": 0.07, "license": "MIT",
+     "tiers": [], "optional": True,
+     "note": "Clear, natural offline English voice (~63 MB). Windows SAPI & browser speech work even without downloading."},
+    {"id": "piper_hi", "kind": "voice_piper", "voice_id": "hi_IN-pratham-medium",
+     "name": "Piper Hindi Voice (Pratham, offline TTS)", "size_gb": 0.06, "extract_gb": 0.07, "license": "MIT",
+     "tiers": [], "optional": True,
+     "note": "Clear offline Hindi neural voice (~63 MB) for Hindi & Devanagari replies."},
 ]
 
 
@@ -241,6 +269,18 @@ def component_path(item, install_dir):
     if k == "faceswap_enhancer":
         from .faceswap import engine_dir, MANIFEST
         return engine_dir(d) / MANIFEST["enhancer"][0]["file"]
+    if k == "voice_stt_engine":
+        from .voice import voice_dir
+        return voice_dir(d) / "venv"
+    if k == "voice_whisper":
+        from .voice import whisper_model_dir
+        return whisper_model_dir(item["whisper_model"], d)
+    if k == "voice_vosk":
+        from .voice import vosk_model_dir
+        return vosk_model_dir(d)
+    if k == "voice_piper":
+        from .voice import piper_voice_paths
+        return piper_voice_paths(item["voice_id"], d)[0]
     if k == "comfy_node":
         return comfy_root(d) / item["dest_rel"]
     if k == "comfyui":
@@ -261,6 +301,18 @@ def is_installed(item, install_dir, ollama_models=()):
     if k == "faceswap_enhancer":
         from . import faceswap as FS
         return FS.status(install_dir)["enhancer_ready"]
+    if k == "voice_stt_engine":
+        from . import voice as VO
+        return VO.is_whisper_engine_installed(install_dir)
+    if k == "voice_whisper":
+        from . import voice as VO
+        return VO.is_whisper_model_installed(item["whisper_model"], install_dir)
+    if k == "voice_vosk":
+        from . import voice as VO
+        return VO.is_vosk_installed(install_dir)
+    if k == "voice_piper":
+        from . import voice as VO
+        return VO.is_piper_voice_installed(item["voice_id"], install_dir)
     if k == "ollama":
         return bool(shutil.which("ollama"))
     if k == "ollama_model":
@@ -697,6 +749,87 @@ async def install_faceswap_enhancer(install_dir, job, ev=None):
     return dest
 
 
+
+async def install_voice_stt_engine(install_dir, job, ev=None):
+    """Create isolated local voice venv and install faster-whisper + piper-tts."""
+    from . import voice as VO
+    vd = VO.voice_dir(install_dir)
+    venv_dir = vd / "venv"
+    vd.mkdir(parents=True, exist_ok=True)
+    py = VO.voice_venv_python(install_dir)
+    if not py:
+        job["progress"] = {"pct": 10, "done_bytes": 0, "total_bytes": 0}
+        await _run_subproc([sys.executable, "-m", "venv", str(venv_dir)], timeout=180)
+        py = VO.voice_venv_python(install_dir)
+        if not py:
+            raise RuntimeError("Failed to create local voice Python environment.")
+    job["progress"] = {"pct": 35, "done_bytes": 0, "total_bytes": 0}
+    await _run_subproc([str(py), "-m", "pip", "install", "--no-input", "--upgrade", "faster-whisper", "huggingface_hub"], timeout=900)
+    job["progress"] = {"pct": 75, "done_bytes": 0, "total_bytes": 0}
+    # Piper TTS is best-effort (Windows SAPI & browser speech work even if piper wheel isn't available on this Python version)
+    try:
+        await _run_subproc([str(py), "-m", "pip", "install", "--no-input", "piper-tts"], timeout=600)
+    except Exception:
+        pass
+    (vd / "whisper_engine.json").write_text(json.dumps({"installed": True, "python": str(py)}), encoding="utf-8")
+    job["progress"] = {"pct": 100, "done_bytes": 0, "total_bytes": 0}
+    return venv_dir
+
+
+async def install_whisper_model(model_name, repo, install_dir, job, ev=None):
+    """Download a faster-whisper CTranslate2 model from Hugging Face into <install_dir>/voice/whisper/<model>."""
+    from . import voice as VO
+    if not VO.is_whisper_engine_installed(install_dir):
+        await install_voice_stt_engine(install_dir, job, ev)
+    dest = VO.whisper_model_dir(model_name, install_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    py = str(VO.voice_venv_python(install_dir) or sys.executable)
+    dl_code = (
+        "import sys; from huggingface_hub import snapshot_download; "
+        "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2], local_dir_use_symlinks=False)"
+    )
+    job["progress"] = {"pct": 25, "done_bytes": 0, "total_bytes": 0}
+    await _run_subproc([py, "-c", dl_code, repo, str(dest)], timeout=1200)
+    job["progress"] = {"pct": 100, "done_bytes": 0, "total_bytes": 0}
+    return dest
+
+
+async def install_vosk_model(url, install_dir, job, ev=None):
+    """Download and safely extract the lightweight Vosk Indian English model."""
+    import zipfile
+    from . import voice as VO
+    vroot = VO.voice_dir(install_dir) / "vosk"
+    vroot.mkdir(parents=True, exist_ok=True)
+    zdest = vroot / "vosk_en_in.zip"
+    await download_file(url, zdest, progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+    root_res = vroot.resolve()
+    with zipfile.ZipFile(zdest) as zf:
+        for member in zf.namelist():
+            dm = (root_res / member).resolve()
+            if root_res not in dm.parents and dm != root_res:
+                raise RuntimeError(f"Unsafe path in archive: {member}")
+        zf.extractall(root_res)
+    zdest.unlink(missing_ok=True)
+    py = VO.voice_venv_python(install_dir)
+    if py:
+        try:
+            await _run_subproc([str(py), "-m", "pip", "install", "--no-input", "vosk"], timeout=300)
+        except Exception:
+            pass
+    return VO.vosk_model_dir(install_dir)
+
+
+async def install_piper_voice(voice_id, install_dir, job, ev=None):
+    """Download a Piper ONNX voice model and its JSON config."""
+    from . import voice as VO
+    info = VO.VOICE_TTS_VOICES[voice_id]
+    onnx, cfg_json = VO.piper_voice_paths(voice_id, install_dir)
+    onnx.parent.mkdir(parents=True, exist_ok=True)
+    await download_file(info["onnx_url"], onnx, progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+    await download_file(info["json_url"], cfg_json, progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+    return onnx
+
+
 class SetupJobs:
     """Tracks user-initiated Setup Center install jobs with live progress and cancel."""
     def __init__(self):
@@ -865,6 +998,22 @@ class SetupJobs:
                             if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
                         elif item["kind"] == "faceswap_enhancer":
                             dest = await install_faceswap_enhancer(install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "voice_stt_engine":
+                            dest = await install_voice_stt_engine(install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "voice_whisper":
+                            dest = await install_whisper_model(item["whisper_model"], item["repo"], install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "voice_vosk":
+                            dest = await install_vosk_model(item["url"], install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "voice_piper":
+                            dest = await install_piper_voice(item["voice_id"], install_dir, job, ev)
                             job["done"].append(cid)
                             if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
                         elif item["kind"] == "comfyui":

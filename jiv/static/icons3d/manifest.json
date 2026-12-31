@@ -360,6 +360,36 @@
       "48": "jmark-48.webp",
       "72": "jmark-72.webp",
       "96": "jmark-96.webp"
+    },
+    "mic": {
+      "24": "mic-24.webp",
+      "48": "mic-48.webp",
+      "72": "mic-72.webp",
+      "96": "mic-96.webp"
+    },
+    "micoff": {
+      "24": "micoff-24.webp",
+      "48": "micoff-48.webp",
+      "72": "micoff-72.webp",
+      "96": "micoff-96.webp"
+    },
+    "speaker": {
+      "24": "speaker-24.webp",
+      "48": "speaker-48.webp",
+      "72": "speaker-72.webp",
+      "96": "speaker-96.webp"
+    },
+    "speakeroff": {
+      "24": "speakeroff-24.webp",
+      "48": "speakeroff-48.webp",
+      "72": "speakeroff-72.webp",
+      "96": "speakeroff-96.webp"
+    },
+    "wake": {
+      "24": "wake-24.webp",
+      "48": "wake-48.webp",
+      "72": "wake-72.webp",
+      "96": "wake-96.webp"
     }
   }
 }

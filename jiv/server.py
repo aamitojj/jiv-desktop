@@ -1,7 +1,7 @@
 import asyncio, json, uuid, re
 from pathlib import Path
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from .config import Config, PROVIDERS, SESSION_TOKEN, data_dir
 from .db import DB
@@ -27,7 +27,7 @@ except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
 from . import setup_center as SC, comfy as CM, media_safety as MS, faceswap as FS
 from . import model_finder as MF, devices as DV
-from . import drives as DR, drive_routes as DRT
+from . import drives as DR, drive_routes as DRT, voice as VO
 setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
 faceswap_mgr = FS.FaceSwapManager(media, db, cfg)
 RUNS: dict = {}
@@ -2122,6 +2122,147 @@ async def faceswap_run(req: Request):
     if not res.get("ok"):
         return JSONResponse(res, status_code=int(res.get("status") or 400))
     return res
+
+
+# ---------------- Jiv 1.17.0: Local Voice (STT, Wake Word, TTS) ----------------
+@app.get("/api/voice/status")
+async def voice_status_route():
+    return await asyncio.to_thread(VO.voice_status, None, cfg.data)
+
+
+@app.post("/api/voice/settings")
+async def voice_settings_route(req: Request):
+    d = await req.json()
+    patch = {}
+    if "voice_enabled" in d:
+        patch["voice_enabled"] = bool(d["voice_enabled"])
+    if "voice_speak_replies" in d and d["voice_speak_replies"] in ("off", "voice_only", "always"):
+        patch["voice_speak_replies"] = d["voice_speak_replies"]
+    if "voice_stt_engine" in d and d["voice_stt_engine"] in ("auto", "faster_whisper", "vosk", "browser"):
+        patch["voice_stt_engine"] = d["voice_stt_engine"]
+    if "voice_stt_model" in d and d["voice_stt_model"] in ("auto", "tiny", "base", "small"):
+        patch["voice_stt_model"] = d["voice_stt_model"]
+    if "voice_language" in d and d["voice_language"] in ("auto", "en", "hi", "hinglish"):
+        patch["voice_language"] = d["voice_language"]
+    if "voice_tts_engine" in d and d["voice_tts_engine"] in ("auto", "piper", "sapi", "browser"):
+        patch["voice_tts_engine"] = d["voice_tts_engine"]
+    if "voice_tts_voice" in d:
+        patch["voice_tts_voice"] = str(d["voice_tts_voice"] or "auto")[:120]
+    if "voice_speed" in d:
+        try:
+            patch["voice_speed"] = round(max(0.6, min(1.8, float(d["voice_speed"]))), 2)
+        except Exception:
+            pass
+    if "voice_input_device" in d:
+        patch["voice_input_device"] = str(d["voice_input_device"] or "default")[:200]
+    if "voice_wake_word" in d:
+        patch["voice_wake_word"] = bool(d["voice_wake_word"])
+    if "voice_hands_free" in d:
+        patch["voice_hands_free"] = bool(d["voice_hands_free"])
+    if "voice_vad_silence_ms" in d:
+        try:
+            patch["voice_vad_silence_ms"] = max(500, min(4000, int(d["voice_vad_silence_ms"])))
+        except Exception:
+            pass
+    if patch:
+        cfg.update(patch)
+        db.audit("Voice", "voice_settings", patch, "ok")
+    return {"ok": True, "settings": VO.voice_status(cfg=cfg.data)["settings"]}
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe_route(req: Request):
+    body = await req.body()
+    lang = req.query_params.get("language") or req.headers.get("X-Voice-Language") or None
+    model = req.query_params.get("model") or req.headers.get("X-Voice-Model") or None
+    res = await asyncio.to_thread(VO.transcribe_audio, body, cfg.data, lang, model)
+    if not res.get("ok") and not res.get("needs_install"):
+        return JSONResponse(res, status_code=400)
+    return res
+
+
+@app.post("/api/voice/wake")
+async def voice_wake_route(req: Request):
+    if not cfg.get("voice_wake_word") and req.headers.get("X-Voice-Wake-Test") != "1":
+        return {"ok": True, "detected": False, "disabled": True}
+    body = await req.body()
+    return await asyncio.to_thread(VO.check_wake_word, body, cfg.data)
+
+
+@app.post("/api/voice/clean")
+async def voice_clean_route(req: Request):
+    d = await req.json()
+    raw = str(d.get("text") or "")
+    clean = VO.clean_text_for_speech(raw)
+    return {"ok": True, "clean_text": clean, "language": VO.detect_text_language(clean)}
+
+
+@app.post("/api/voice/speak")
+async def voice_speak_route(req: Request):
+    d = await req.json()
+    raw = str(d.get("text") or "")
+    res = await asyncio.to_thread(
+        VO.synthesize_speech,
+        raw,
+        cfg.data,
+        d.get("voice"),
+        d.get("speed"),
+        d.get("language"),
+        d.get("engine"),
+    )
+    if res.get("audio_bytes"):
+        return Response(
+            content=res["audio_bytes"],
+            media_type=res.get("mime") or "audio/wav",
+            headers={
+                "X-Voice-Engine": str(res.get("engine") or "local"),
+                "X-Voice-Language": str(res.get("language") or "en"),
+                "Cache-Control": "no-store",
+            },
+        )
+    return {
+        "ok": True,
+        "fallback": res.get("fallback") or "browser",
+        "empty": bool(res.get("empty")),
+        "clean_text": res.get("clean_text", ""),
+        "language": res.get("language", "en"),
+        "voice": res.get("voice", "auto"),
+        "speed": res.get("speed", 1.0),
+        "engine": res.get("engine", "browser"),
+    }
+
+
+@app.post("/api/setup/center/voice")
+async def setup_center_voice(req: Request):
+    """Install local voice STT/TTS models through Jiv's approval + drive-choice flow."""
+    try:
+        d = await req.json()
+    except Exception:
+        d = {}
+    try:
+        choice = DRT.take(d, DRT.VOICE)
+    except DR.DriveError as e:
+        return DRT.refuse(e)
+    idir = choice["folder"]
+    by_id = {c["id"]: c for c in SC.COMPONENTS}
+    req_ids = [str(x) for x in (d.get("items") or []) if str(x) in by_id]
+    if not req_ids:
+        rec = await asyncio.to_thread(VO.recommend_stt_model)
+        req_ids = ["voice_stt_engine", rec["component_id"], "piper_en"]
+    for j in setup_jobs.jobs.values():
+        if j.get("status") == "running" and j.get("install_dir") == idir and any(x in j.get("items", []) for x in req_ids):
+            return {"ok": True, "job": j, "already": True}
+    try:
+        tier = await asyncio.to_thread(SC.classify_tier)
+        cfg.update({"voice_install_dir": idir})
+        DRT.set_media(idir)
+        job = setup_jobs.start_install(
+            req_ids, idir, tier,
+            audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec),
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "job": job}
 
 
 # ---------------- Jiv 1.15.1: install drive selection ----------------

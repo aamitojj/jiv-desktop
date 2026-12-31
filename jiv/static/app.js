@@ -44,7 +44,7 @@ function renderTop() {
 }
 function emptyState() {
   const a = agent();
-  $("#messages").innerHTML = `<div class="empty"><h1>Hi, I'm ${esc(a.name)}.</h1><div>I run on your PC with your choice of open-source AI. I'll always ask before changing anything.</div>
+  $("#messages").innerHTML = `<div class="empty"><h1>Hi, I'm ${esc(a.name)}.</h1><div>I run on your PC with your choice of open-source AI. Type or press <b>Ctrl+Space</b> / the mic button to speak commands in English, Hindi or Hinglish — I'll always ask before changing anything.</div>
    ${S.state.config.model ? "" : '<p><button class="primary" data-setupcenter="1">⚡ Automated Setup Center →</button> <button data-wizard="1">Quick Chat Wizard</button> <button data-opensettings="1">Settings</button></p>'}
    <div class="sugg">${["What's my system info?", "List the files in my Downloads folder", "Create an agent called Scout that researches topics on the web", "Search the web for the latest Ollama release"].map(s => `<button data-sugg="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>`;
 }
@@ -221,7 +221,9 @@ async function send(text, opts = {}) {
       }
     }
   }
+  const _replyText = (stack[0] && stack[0].dataset && stack[0].dataset.raw) || "";
   stack.forEach(e => e && e.classList.remove("cursor")); setBusy(false); S.runId = null; await refresh(); scroll(); refreshActions();
+  if (_replyText.trim()) window.dispatchEvent(new CustomEvent("jiv:reply-done", { detail: { text: _replyText, voiceInitiated: !!opts.voice } }));
 }
 
 // ---------- 1.5: tips strip, quick model switch, model-server reconnect banner ----------
@@ -380,6 +382,7 @@ async function openSettings() {
   $("#s_aa").querySelectorAll("[data-rmaa]").forEach(b => b.onclick = () => b.parentNode.remove());
   if (typeof adultSettingsMount === "function") adultSettingsMount();
   if (typeof colibriSettingsMount === "function") colibriSettingsMount();
+  if (typeof voiceSettingsMount === "function") voiceSettingsMount();
   $("#s_save").onclick = async () => {
     await api("/api/settings", { method: "POST", body: { provider: $("#s_provider").value, base_url: $("#s_base").value, api_key: $("#s_key").value, model: $("#s_model").value,
       temperature: +$("#s_temp").value, native_tools: $("#s_native").checked, auto_reads: $("#s_reads").checked, auto_approve_all: $("#s_autoall").checked,

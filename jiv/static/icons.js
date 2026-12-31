@@ -61,6 +61,11 @@ const JIV_ICONS = {
   contrast: '<path d="M9 3h6l6 6v6l-6 6H9l-6-6V9z"/><path fill="currentColor" stroke="none" d="M12 3h3l6 6v6l-6 6h-3z"/>',
   target: '<path d="M9 9h6v6H9z"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
   jmark: '<path d="M8 4h12v4h-5v8l-3 4H7l-3-4v-4h4v2l1 1h2l1-1V8H8z"/>',
+  mic: '<path d="M9 3h6v10H9z"/><path d="M6 11v2l3 3h6l3-3v-2M12 16v5M8 21h8"/>',
+  micoff: '<path d="M9 3h6v9l-6-6z"/><path d="M6 11v2l3 3h5M12 16v5M8 21h8M4 4l16 16"/>',
+  speaker: '<path d="M3 9h4l5-5v16l-5-5H3z"/><path d="M16 9l2 3-2 3M19 6l3 6-3 6"/>',
+  speakeroff: '<path d="M3 9h4l5-5v16l-5-5H3z"/><path d="M16 9l6 6M22 9l-6 6"/>',
+  wake: '<path d="M3 12h3M18 12h3M8 7v10M12 4v16M16 7v10"/>',
 };
 const JIV_ICON_ALIASES = { x: ["✕", "✗", "❌", "✖"], check: ["✓", "✔"], checkbox: ["✅", "☑"], ban: ["⛔", "🚫"], warn: ["⚠"], bolt: ["⚡"],
   edit: ["✎", "✏", "📝"], trash: ["🗑"], search: ["🔍", "🔎"], lock: ["🔐", "🔒"], unlock: ["🔓"], shield: ["🔏"], bell: ["🔔"],
@@ -69,7 +74,7 @@ const JIV_ICON_ALIASES = { x: ["✕", "✗", "❌", "✖"], check: ["✓", "✔"
   star: ["★"], spark: ["✦", "✨", "🎉"], save: ["💾"], clipboard: ["📋"], refresh: ["↻", "🔄", "🔁"], flask: ["🧪"], bulb: ["💡"],
   chat: ["💭"], undo: ["↪", "↩"], up: ["⬆"], down: ["⬇", "⤓"], right: ["→"], left: ["←"], ext: ["↗"], bot: ["🤖"], user: ["🧑"],
   thumbup: ["👍"], thumbdown: ["👎"], broom: ["🧹"], gear: ["⚙"], terminal: ["📜", "🐧"], chart: ["📈"], laptop: ["💻", "🍎"],
-  windows: ["🪟"], gpu: ["🎮"], ruler: ["📐"], code: ["{ }"], plus: ["＋"], contrast: ["◐"] };
+  windows: ["🪟"], gpu: ["🎮"], ruler: ["📐"], code: ["{ }"], plus: ["＋"], contrast: ["◐"], mic: ["🎤", "🎙"], speaker: ["🔊", "🔈"], speakeroff: ["🔇"] };
 const GLYPHS = {};
 for (const [n, gs] of Object.entries(JIV_ICON_ALIASES)) for (const g of gs) GLYPHS[g] = n;
 

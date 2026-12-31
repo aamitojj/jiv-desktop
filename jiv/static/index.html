@@ -43,7 +43,7 @@
   <main>
     <header id="topbar">
       <div><span id="agentName">Jiv</span> <span id="modelBadge" class="badge"></span></div>
-      <div class="hstack"><button id="exportChat" class="ghost" title="Export this chat as Markdown (Ctrl+Shift+E)"><svg class="jic"><use href="#i-down"/></svg> Export</button><span id="trBadge" class="hidden"></span><span id="updNotice" class="hidden"></span><span id="connStatus" class="muted"></span></div>
+      <div class="hstack"><button id="exportChat" class="ghost" title="Export this chat as Markdown (Ctrl+Shift+E)"><svg class="jic"><use href="#i-down"/></svg> Export</button><span id="trBadge" class="hidden"></span><span id="updNotice" class="hidden"></span><span id="wakeIndicator" class="badge voice-wake-badge hidden" role="status" title="Wake word listening is active locally"><svg class="jic"><use href="#i-wake"/></svg> Mic live · Hey Jiv</span><span id="connStatus" class="muted"></span></div>
     </header>
     <div id="connBanner" class="hidden" role="alert"></div>
     <div id="tips" class="tips hidden"><b><svg class="jic"><use href="#i-bulb"/></svg> Tips for small models:</b> say exactly what you want (topic, how many, level, format) ·
@@ -51,11 +51,15 @@
       <button class="icon" data-closetips="1" title="Hide tips"><svg class="jic"><use href="#i-x"/></svg></button></div>
     <div id="messages" role="log" aria-live="polite" aria-label="Chat messages"></div>
     <div id="attachChips" class="hidden"></div>
+    <div id="voiceBar" class="voice-bar hidden" role="status" aria-live="polite"><span class="voice-dot"></span><span id="voiceBarText"></span><span class="voice-meter"><i id="voiceLevel"></i></span><span id="voiceBarExtra"></span><button type="button" id="voiceBarStop" class="ghost small" aria-label="Stop voice">Stop</button></div>
     <form id="composer">
       <button type="button" id="attachBtn" class="icon attach" title="Attach files (or drag &amp; drop, or paste)" aria-label="Attach files"><svg class="jic"><use href="#i-clip"/></svg></button>
       <input type="file" id="attachInput" multiple hidden>
       <button type="button" id="improveBtn" class="icon attach" title="Improve this prompt (your original stays visible)" aria-label="Improve prompt"><svg class="jic"><use href="#i-wand"/></svg></button>
       <textarea id="input" rows="1" aria-label="Message Jiv" placeholder="Message Jiv…  (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button type="button" id="micBtn" class="icon attach voice-btn" title="Speak a command — click or hold (Ctrl+Space)" aria-label="Speak command" aria-pressed="false"><svg class="jic"><use href="#i-mic"/></svg></button>
+      <button type="button" id="handsFreeBtn" class="icon attach voice-btn" title="Hands-free conversation mode (listen again after Jiv speaks)" aria-label="Hands-free mode" aria-pressed="false"><svg class="jic"><use href="#i-wake"/></svg></button>
+      <button type="button" id="stopSpeakBtn" class="icon attach voice-btn danger hidden" title="Stop speaking (Esc)" aria-label="Stop speaking"><svg class="jic"><use href="#i-speakeroff"/></svg></button>
       <button type="submit" id="send" class="primary">Send</button>
       <button type="button" id="stop" class="danger hidden"><svg class="jic"><use href="#i-stop"/></svg> Stop</button>
       <span id="meter" class="meter muted small hidden"></span>
@@ -85,5 +89,6 @@
 <script src="/static/finder.js"></script>
 <script src="/static/drives.js"></script>
 <script src="/static/desktop.js"></script>
+<script src="/static/voice.js"></script>
 </body>
 </html>

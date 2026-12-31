@@ -10,11 +10,12 @@ from . import drives as DR, ollama_location as OL
 SETUP = "/api/setup/center/install"
 SAFETY = "/api/setup/center/safety"
 FACE = "/api/setup/center/faceswap"
+VOICE = "/api/setup/center/voice"
 FINDER = "/api/setup/finder/install"
 PULL = "/api/ollama/pull"
 OINSTALL = "/api/ollama/install"
 LANG = "/api/languages/install"
-ENDPOINTS = {SETUP, SAFETY, FACE, FINDER, PULL, OINSTALL, LANG}
+ENDPOINTS = {SETUP, SAFETY, FACE, VOICE, FINDER, PULL, OINSTALL, LANG}
 S = None
 
 
@@ -41,7 +42,7 @@ async def describe(endpoint, req, folder=""):
     except Exception:
         installed_ollama = []
 
-    if endpoint in (SETUP, SAFETY, FACE):
+    if endpoint in (SETUP, SAFETY, FACE, VOICE):
         if endpoint == SETUP:
             ids = [str(x) for x in (req.get("items") or [])]
             if req.get("recommended") and not ids:
@@ -54,6 +55,12 @@ async def describe(endpoint, req, folder=""):
             ids = SC.with_safety_dependencies(ids, folder, adult_enabled=adult()) if ids else []
         elif endpoint == SAFETY:
             ids = SC.with_safety_dependencies(["safety_classifier"], folder, adult_enabled=False)
+        elif endpoint == VOICE:
+            ids = [str(x) for x in (req.get("items") or []) if str(x) in by_id]
+            if not ids:
+                from . import voice as VO
+                rec = VO.recommend_stt_model()
+                ids = ["voice_stt_engine", rec["component_id"], "piper_en"]
         else:
             req_ids = ["faceswap_enhancer"] if req.get("only_enhancer") else (
                 ["faceswap_engine", "faceswap_enhancer"] if req.get("enhancer") else ["faceswap_engine"])
