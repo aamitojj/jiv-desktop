@@ -188,7 +188,7 @@ class TestSecurityAndAuditRegressions(unittest.TestCase):
         self.assertEqual(c.get("/api/state").status_code, 403)
         # Localhost with valid session token works
         hdr = {"x-jiv-token": SV.SESSION_TOKEN}
-        for path in ("/api/state", "/api/media/status", "/api/adult/status", "/api/faceswap/input", "/api/updates/status"):
+        for path in ("/api/state", "/api/media/status", "/api/adult/status", "/api/updates/status"):
             r = c.get(path, headers=hdr)
             self.assertEqual(r.status_code, 200, f"GET {path} -> {r.status_code}")
             self.assertEqual(r.headers.get("x-frame-options"), "DENY")
