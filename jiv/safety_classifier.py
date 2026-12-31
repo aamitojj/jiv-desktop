@@ -81,7 +81,7 @@ def status(install_dir):
 
 _LOCK = threading.RLock()
 _WORKER = None
-_BROKEN = {}
+_BROKEN: dict[str, str] = {}
 
 
 def _stop():
@@ -186,7 +186,6 @@ def _read(w, timeout):
 
 
 def request(install_dir, payload=None):
-    global _WORKER
     with _LOCK:
         st = status(install_dir)
         if not st["ready"]:

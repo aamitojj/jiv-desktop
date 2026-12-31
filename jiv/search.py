@@ -6,10 +6,10 @@ Fetch / extract / rank / cache / cite are all pure Python (httpx + stdlib +
 optional pypdf for PDFs). Extractive summaries work with no AI.
 """
 from __future__ import annotations
-import asyncio, hashlib, html, json, math, os, re, time
+import asyncio, hashlib, html, json, math, re, time
 from collections import Counter
 from pathlib import Path
-from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse, urlunparse
 import httpx
 
 from .config import data_dir

@@ -1,8 +1,8 @@
 """Jiv 1.11.0: command generator. Turns a natural-language request into exact shell / PowerShell commands for this OS,
 each with a plain explanation. Commands are only ever RUN through the normal permission card, and destructive ones
 are never auto-approved. Works without a model (rules); a model may add suggestions, which are checked the same way."""
-import re, sys
-from .intent import OS_NAME, is_destructive, _canon_app, app_target, _expand
+import re
+from .intent import OS_NAME, is_destructive, _canon_app, app_target
 
 def _c(windows, macos, linux):
     return {"windows": windows, "macos": macos, "linux": linux}[OS_NAME]

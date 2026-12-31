@@ -6,7 +6,7 @@ Package manifest:
   "created": "ISO time", "source": "release|local|self",
   "files": [ {"path": "jiv/x.py", "action": "add|replace|delete", "sha256": "...", "size": 123}, ... ] }
 signature.sig = raw ed25519 signature over the exact manifest.json bytes (which pin every file's sha256)."""
-import difflib, hashlib, io, json, os, re, shutil, sys, tempfile, time, uuid, zipfile
+import difflib, hashlib, json, os, re, shutil, sys, time, uuid, zipfile
 from pathlib import Path, PurePosixPath
 from . import __version__
 from .config import data_dir
@@ -172,7 +172,10 @@ def read_package(path):
 def verify_package(path, current_version=None, allow_downgrade=False):
     """Returns info dict. Raises UpdateError for anything unsafe (bad hash, bad signature, traversal, downgrade…)."""
     current_version = current_version or __version__
-    z = read_package(path)
+    with read_package(path) as z:
+        return _verify_open_zip(z, current_version, allow_downgrade)
+
+def _verify_open_zip(z, current_version, allow_downgrade):
     names = set(z.namelist())
     for n in names:   # zip-slip style names are rejected outright
         if n.startswith("/") or ".." in PurePosixPath(n.replace("\\", "/")).parts: raise UpdateError(f"path traversal in archive: {n}")
@@ -215,7 +218,11 @@ def verify_package(path, current_version=None, allow_downgrade=False):
             "label": "Signed by the Jiv update key ✓" if signed else "Unsigned – created locally"}
 
 def diff_preview(path, max_lines=400):
-    z = read_package(path); man = json.loads(z.read("manifest.json")); out = []
+    with read_package(path) as z:
+        return _diff_open_zip(z, max_lines)
+
+def _diff_open_zip(z, max_lines):
+    man = json.loads(z.read("manifest.json")); out = []
     for f in man["files"]:
         rp, act = f["path"], f["action"]; cur = APP_DIR / rp
         old = cur.read_bytes() if cur.exists() else b""
@@ -245,7 +252,8 @@ def stage_file(src_bytes_or_path, origin="upload", extra=None):
         info = verify_package(pkg); meta.update(ok=True, **info)
     except UpdateError as e:
         meta.update(ok=False, error=str(e))
-        try: meta["manifest"] = json.loads(zipfile.ZipFile(pkg).read("manifest.json"))
+        try:
+            with zipfile.ZipFile(pkg) as _z: meta["manifest"] = json.loads(_z.read("manifest.json"))
         except Exception: pass
     (d / "info.json").write_text(json.dumps(meta, indent=2))
     return meta

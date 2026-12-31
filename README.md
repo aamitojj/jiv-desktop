@@ -1,4 +1,7 @@
 # new readme
+## What's new in v1.14.0
+- **Full Security Audit & Code Quality Improvements:** Fixed runtime bugs in `/api/media/gpu-mode`, `http_post`, and `ComfyUI-MultiGPU` installation; removed `shell=True` command injection risks in `open_target` and `selfupdate`; added zip-slip checks, XML DOCTYPE/ENTITY rejection, Unicode homoglyph and zero-width hardening across adult/media/face-swap filters, expanded secret masking (`colibri_key`, `civitai_token`), closed unclosed `ZipFile` handles, added job-history memory pruning, and improved modal/chat ARIA and Escape-key accessibility.
+
 ## What's new in v1.13.0
 - **Local Face Swap (Photo & Video):** On-demand Setup Center install for GHOST 256 (Apache-2.0) + OpenCV YuNet (MIT) + ArcFace + optional GFPGAN v1.4 enhancer on ONNX Runtime (DirectML/CUDA/CPU). Includes photo upload, "Use my face" webcam capture, preview, video frame-range trim with audio preservation, progress/ETA, and strict non-sexual/adult-only safeguards with permanent "AI-edited" watermark and EXIF/XMP/MP4 metadata. Unavailable in Adult Studio.
 

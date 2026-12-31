@@ -1,7 +1,6 @@
 """Jiv 1.8.1 update manager: automatic background checks, status for the UI, skip-version, background download with
 progress/resume, signature + sha256 verification. The UI polls /api/updates/status; nothing here blocks the app."""
 import asyncio, json, os, re, time
-from pathlib import Path
 from . import __version__, releases as R, updater as UP
 from .config import data_dir
 

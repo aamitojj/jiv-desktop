@@ -28,8 +28,8 @@ from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
 from . import setup_center as SC, comfy as CM, media_safety as MS, faceswap as FS
 setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
 faceswap_mgr = FS.FaceSwapManager(media, db, cfg)
-RUNS = {}
-RUN_CONV = {}   # run id -> {"conv": conversation id}
+RUNS: dict = {}
+RUN_CONV: dict = {}   # run id -> {"conv": conversation id}
 app = FastAPI(title="Jiv Desktop", docs_url=None, redoc_url=None, openapi_url=None)
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
@@ -634,10 +634,10 @@ async def setup_finish(req: Request):
     cfg.update(upd); return cfg.public()
 
 # ---------------- updates ----------------
-import os, re, sys, shutil, subprocess, time as _time
+import os, sys, shutil, subprocess, time as _time
 from . import __version__, updater as UP
 from .updater import UpdateError
-UPDATE_NOTICE = {}
+UPDATE_NOTICE: dict = {}
 LAST_ACTIVITY = {"t": _time.time()}
 FROZEN = getattr(sys, "frozen", False)
 
@@ -670,12 +670,11 @@ def schedule_restart(expect, previous, backup_name):
     asyncio.get_running_loop().call_later(0.8, os._exit, 0)
     return True
 
-LAST_INSTALLER = {}
+LAST_INSTALLER: dict = {}
 
 @app.post("/api/updates/installer")
 async def updates_installer(req: Request):
     """Big update (new embedded Python etc.): download the JivSetup.exe found by the last GitHub check and run it."""
-    global LAST_INSTALLER
     d = await req.json(); inst = LAST_INSTALLER
     if not inst: raise HTTPException(400, "No installer found. Click 'Check for updates' first.")
     if d.get("approved") is not True:
@@ -736,9 +735,8 @@ async def updates_status():
 
 @app.post("/api/updates/check")
 async def updates_check(req: Request):
+    d = await req.json()
     """'Check now'. download=true (default, pre-1.8.1 behaviour) also downloads + stages the package; the new UI sends download=false."""
-    try: d = await req.json()
-    except Exception: d = {}
     pub = await MGR.check(manual=True); _sync_installer(pub)
     repo = pub["repo"]
     if not pub["last_ok"]:
@@ -1371,7 +1369,6 @@ async def gpu_benchmark(req: Request):
     """Compare single GPU vs split by restarting Colibri for each choice and timing a short generation.
     Only when the user presses the button. Needs Colibri installed with a previous launch; restarts Colibri."""
     from . import devices as DV
-    d = await req.json()
     if _bench["running"]: return {"ok": False, "error": "A benchmark is already running."}
     plan0 = await asyncio.to_thread(COLI.start_plan)
     if not plan0["can_start"]: return {"ok": False, "error": plan0["why"]}
@@ -1813,7 +1810,7 @@ async def media_gpu_mode(request: Request):
     mode = str(b.get("media_gpu_mode") or "auto").lower()
     if mode not in ("auto", "single", "offload", "parallel"):
         raise HTTPException(400, "Invalid media_gpu_mode")
-    cfg.set("media_gpu_mode", mode)
+    cfg.update({"media_gpu_mode": mode})
     return {"ok": True, "media_gpu_mode": mode, "gpu_plan": media.gpu_plan()}
 
 

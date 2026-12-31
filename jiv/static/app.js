@@ -278,7 +278,9 @@ async function checkConn() {
 }
 
 // ---------- modals ----------
-function modal(html) { $("#modalCard").className = "card"; $("#modalCard").innerHTML = html; $("#modal").classList.remove("hidden"); }
+let _lastModalFocus = null;
+function modal(html) { _lastModalFocus = document.activeElement; $("#modalCard").className = "card"; $("#modalCard").innerHTML = html; $("#modal").classList.remove("hidden"); const f = $("#modalCard").querySelector("button,input,select,textarea,[tabindex]"); if (f) f.focus(); }
+window.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").classList.contains("hidden")) closeModal(); });
 function closeModal() { $("#modal").classList.add("hidden"); if (typeof W !== "undefined") clearInterval(W.poll); }
 $("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
 

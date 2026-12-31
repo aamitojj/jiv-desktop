@@ -4,7 +4,7 @@ detect(text, aliases) -> dict:
   kind: "command" (one clear action), "plan" (several steps), "ambiguous" (ask one short question), "none"
   steps: [{tool, args, label}]   options: [{label, tool, args}] for ambiguous requests
 Everything returned here is only a proposal: steps still go through Jiv's normal permission cards."""
-import difflib, os, platform, re, sys
+import difflib, os, re, sys
 
 IS_WIN, IS_MAC = sys.platform == "win32", sys.platform == "darwin"
 OS_NAME = "windows" if IS_WIN else "macos" if IS_MAC else "linux"

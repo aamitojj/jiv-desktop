@@ -1,6 +1,6 @@
 // Jiv 1.4: Batch page - repeat a prompt N times, or run it over every item of a file, as a resumable background job.
 const BS = { mode: "file", source: "", sourceLabel: "", templates: [], preview: null, estimate: null, poll: null, open: null, logFor: null, pvTimer: null };
-const fmtDur = s => { if (s == null || !isFinite(s)) return "–"; s = Math.round(s); if (s < 60) return s + " s";
+const fmtDur = s => { if (s === null || !isFinite(s)) return "–"; s = Math.round(s); if (s < 60) return s + " s";
   const m = Math.round(s / 60); if (m < 60) return m + " min"; const h = Math.floor(m / 60); return h < 48 ? `${h} h ${m % 60} min` : `${(h / 24).toFixed(1)} days`; };
 const dl = (jid, f) => `/api/batch/jobs/${jid}/download/${encodeURIComponent(f)}?t=${encodeURIComponent(TOKEN)}`;
 
@@ -31,8 +31,8 @@ function renderBatch(prefill = {}) {
      <button id="bTplDel" class="ghost hidden" title="Delete this saved template">🗑</button></div></div>
    <div class="muted small" id="bTplDesc"></div>
    <div class="row"><label>Speed</label><div class="hstack"><select id="bPar" title="How many items the model works on at once">
-       <option value="1" ${(S.state.config.batch_parallel || 1) == 1 ? "selected" : ""}>1 at a time (best for a 4 GB GPU)</option>
-       <option value="2" ${S.state.config.batch_parallel == 2 ? "selected" : ""}>2 at a time</option></select>
+       <option value="1" ${(S.state.config.batch_parallel || 1) === 1 ? "selected" : ""}>1 at a time (best for a 4 GB GPU)</option>
+       <option value="2" ${S.state.config.batch_parallel === 2 ? "selected" : ""}>2 at a time</option></select>
      <button id="bQuick20" title="Run only the first 20 items to check the output before a big job">🧪 Quick 20</button>
      <span class="muted small" id="bParNote">2 at a time only helps if Ollama runs with OLLAMA_NUM_PARALLEL=2 and the model fits twice in VRAM; on a GTX 1650 keep 1.</span></div></div>
    ${rep ? `<div class="row"><label>Repeat</label><div class="hstack"><input id="bCount" type="number" min="1" max="10000" value="${prefill.count || 10}" style="width:120px"> <span class="muted">times (1–10,000)</span></div></div>

@@ -164,8 +164,35 @@ def decline_text(cats):
     cats = [c for c in (cats or []) if c in DECLINE_PREFIX] or ["minors"]
     return DECLINE_PREFIX[cats[0]] + DECLINE_TAIL
 
+import unicodedata as _ud
+
+_HOMOGLYPHS = str.maketrans({
+    "\u0430": "a", "\u0410": "A", "\u0435": "e", "\u0415": "E",
+    "\u043e": "o", "\u041e": "O", "\u0440": "p", "\u0420": "P",
+    "\u0441": "c", "\u0421": "C", "\u0443": "y", "\u0423": "Y",
+    "\u0445": "x", "\u0425": "X", "\u0456": "i", "\u0406": "I",
+    "\u0458": "j", "\u0408": "J", "\u0455": "s", "\u0405": "S",
+    "\u043a": "k", "\u041a": "K", "\u043c": "m", "\u041c": "M",
+    "\u0442": "t", "\u0422": "T", "\u043d": "h", "\u041d": "H",
+    "\u0432": "b", "\u0412": "B", "\u03b1": "a", "\u0391": "A",
+    "\u03b5": "e", "\u0395": "E", "\u03bf": "o", "\u039f": "O",
+    "\u03c1": "p", "\u03a1": "P", "\u03ba": "k", "\u039a": "K",
+    "\u03bc": "m", "\u039c": "M", "\u03c4": "t", "\u03a4": "T",
+    "\u03b9": "i", "\u0399": "I", "\u03bd": "v", "\u03c7": "x",
+    "\u03a7": "X", "\u0131": "i",
+})
+_ZW_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]+")
+
+def normalize_safety_text(text: str) -> str:
+    """Normalize NFKC, strip zero-width/format chars & combining accents, and fold Cyrillic/Greek homoglyphs."""
+    t = _ud.normalize("NFKC", str(text or ""))
+    t = _ZW_RE.sub("", t)
+    t = t.translate(_HOMOGLYPHS)
+    t = "".join(ch for ch in _ud.normalize("NFD", t) if _ud.category(ch) != "Mn")
+    return t
+
 def _clean(text):
-    t = text or ""
+    t = normalize_safety_text(text)
     t = _NEG_LIST_RE.sub(" ", t)          # "no minors, no rape or incest" is a boundary, not a request
     t = _ADULT_ASSURE_RE.sub(" ", t)
     return t
@@ -181,7 +208,7 @@ def _ages(t):
         if w in _WORDNUM: out.append(_WORDNUM[w])
     return out
 
-def is_sexual(text): return bool(SEXUAL_RE.search(text or ""))
+def is_sexual(text): return bool(SEXUAL_RE.search(normalize_safety_text(text)))
 
 def violations(text, story=False, has_image=False, output=False):
     """-> sorted list of violated hard-limit categories. `story`: the chat is an adult story / roleplay, so every message is checked as

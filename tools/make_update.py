@@ -2,7 +2,7 @@
   python tools/make_update.py --old <old app dir or .zip> --new <new app dir> --version 1.1.1 \
       --changelog "What changed" [--min-version 1.1.0] [--key /workspace/jiv-signing/jiv_update_private.pem] -o out.jivupdate
 Without --key the package is unsigned (shown as 'Unsigned – created locally')."""
-import argparse, os, shutil, sys, tempfile, zipfile
+import argparse, shutil, sys, tempfile, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jiv import updater as U

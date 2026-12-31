@@ -126,7 +126,7 @@ DEFAULTS = {
     "trade_news": True,
     "trade_notify": True,
 }
-SECRET_KEYS = ("api_key", "trade_ai_keys", "trade_kite_api_secret", "trade_kite_access_token")
+SECRET_KEYS = ("api_key", "colibri_key", "civitai_token", "trade_ai_keys", "trade_kite_api_secret", "trade_kite_access_token")
 
 PROVIDERS = {
     "ollama":    {"label": "Ollama",        "base_url": "http://localhost:11434/v1", "key": False},

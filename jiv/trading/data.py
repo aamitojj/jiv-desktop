@@ -12,9 +12,7 @@ Any other path – including every order endpoint – raises before a request is
 import asyncio, hashlib, json, re, time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from datetime import datetime
 import httpx
-from .ist import IST
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -139,7 +137,7 @@ def _bars_from_chart(res):
 
 
 class MarketData:
-    def __init__(self, cache_dir, settings_fn=lambda: {}, transport=None):
+    def __init__(self, cache_dir, settings_fn=dict, transport=None):
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.settings_fn, self.transport = settings_fn, transport
@@ -314,7 +312,9 @@ class MarketData:
                 try:
                     r = await cl.get(url)
                     r.raise_for_status()
-                    root = ET.fromstring(r.content)
+                    if b"<!DOCTYPE" in r.content.upper() or b"<!ENTITY" in r.content.upper():
+                        continue
+                    root = ET.fromstring(r.content)  # nosec B314
                     for it in root.iter("item"):
                         t = (it.findtext("title") or "").strip()
                         if t:

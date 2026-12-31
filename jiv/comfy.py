@@ -1,5 +1,5 @@
 """Jiv 1.12.0: ComfyUI local API client, workflow JSON builders, generation queue and local gallery."""
-import asyncio, json, os, random, shutil, subprocess, sys, time, uuid
+import asyncio, json, os, random, subprocess, sys, time, uuid
 from pathlib import Path
 import httpx
 
@@ -329,7 +329,6 @@ class MediaManager:
             self.db.audit(agent_name, "media_generate", {"mode": mode, "prompt": prompt[:200], "adult_mode": adult_mode, "categories": chk["categories"]}, "blocked", chk["reason"])
             return {"ok": False, "blocked": True, "categories": chk["categories"], "error": chk["reason"]}
 
-        from . import safety_classifier as SF
         uses_image = bool(input_img) or mode in ("img2img", "img2vid", "upscale")
         strict = bool(adult_mode or uses_image)
         idir = str(self.cfg.get("media_install_dir") or self._default_install_dir())
@@ -363,6 +362,9 @@ class MediaManager:
         }
         job["classifier_required"] = strict
         job["needs_safety_install"] = False
+        if len(self.jobs) >= 100:
+            for old_id in [k for k, v in list(self.jobs.items()) if v.get("status") not in ("queued", "running")][:-80]:
+                self.jobs.pop(old_id, None)
         self.jobs[jid] = job
         self.db.audit(agent_name, "media_generate", {"id": jid, "mode": mode, "model": model, "seed": seed, "adult_mode": adult_mode, "prompt": prompt[:200]}, "queued")
 

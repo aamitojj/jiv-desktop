@@ -8,7 +8,7 @@ optional Colibri link-only), lets the user choose an install drive/folder, check
 space up front, and downloads only when the user clicks Install (resumable Range downloads
 with SHA-256 checks). Jiv never bundles model weights.
 """
-import asyncio, hashlib, json, os, platform, shutil, subprocess, sys, threading, time, uuid
+import asyncio, hashlib, json, os, platform, shutil, subprocess, sys, time, uuid
 from pathlib import Path
 import httpx
 
@@ -725,6 +725,9 @@ class SetupJobs:
         self._cancels[jid] = ev
         job = {"id": jid, "status": "running", "install_dir": install_dir, "items": list(comp_ids),
                "current": "", "progress": {}, "done": [], "errors": [], "started": time.time()}
+        if len(self.jobs) >= 50:
+            for old_id in [k for k, v in list(self.jobs.items()) if v.get("status") != "running"][:-40]:
+                self.jobs.pop(old_id, None)
         self.jobs[jid] = job
 
         async def run():
@@ -756,15 +759,22 @@ class SetupJobs:
                             cdir = comfy_root(install_dir)
                             base = cdir / "ComfyUI" if (cdir / "ComfyUI").exists() else cdir
                             zdest = cdir / f"{item['id']}.zip"
-                            await download_file(item["url"], zdest, progress=on_prog, cancel_event=ev)
+                            await download_file(item["url"], zdest, progress=lambda pr: job.update(progress=pr), cancel_event=ev)
                             target = base / item["dest_rel"]
                             target.parent.mkdir(parents=True, exist_ok=True)
+                            parent_res = target.parent.resolve()
                             with zipfile.ZipFile(zdest) as zf:
-                                zf.extractall(target.parent)
+                                for member in zf.namelist():
+                                    dest_m = (parent_res / member).resolve()
+                                    if parent_res not in dest_m.parents and dest_m != parent_res:
+                                        raise RuntimeError(f"Unsafe path in archive: {member}")
+                                zf.extractall(parent_res)
                             extracted = target.parent / "ComfyUI-MultiGPU-main"
                             if extracted.exists() and not target.exists():
                                 extracted.rename(target)
                             zdest.unlink(missing_ok=True)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(target)}, "ok")
                         elif item["kind"] == "comfy_pip":
                             cdir = comfy_root(install_dir)
                             py = cdir / "python_embeded" / "python.exe"
@@ -779,6 +789,8 @@ class SetupJobs:
                             await proc.communicate()
                             if proc.returncode != 0:
                                 raise RuntimeError(f"pip install {item['pip_pkg']} failed (exit {proc.returncode})")
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "pkg": item["pip_pkg"]}, "ok")
                         elif item["kind"] == "safety_classifier":
                             dest = await install_safety_classifier(install_dir, job, ev)
                             job["done"].append(cid)

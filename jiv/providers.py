@@ -53,7 +53,7 @@ async def autodetect():
             seen.add(r["base_url"]); found.append(r)
     return found
 
-NO_USAGE = set()   # servers that rejected stream_options
+NO_USAGE: set[str] = set()   # servers that rejected stream_options
 
 async def stream_chat(base_url, key, model, messages, temperature=0.7, tools=None, timeout=300, extra=None):
     """Yield events: ("text", str) / ("tool_calls", [..]) / ("usage", {..}) / ("done", None).

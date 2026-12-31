@@ -113,7 +113,7 @@ def _providers_for(gpu_mode: str, device_id: int):
     mode = (gpu_mode or "auto").lower()
     if mode == "cpu":
         return ["CPUExecutionProvider"]
-    out = []
+    out: list = []
     if "DmlExecutionProvider" in avail:
         out.append(("DmlExecutionProvider", {"device_id": int(device_id)}))
     if "CUDAExecutionProvider" in avail:

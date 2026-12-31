@@ -18,7 +18,7 @@
   <aside id="sidebar">
     <div class="brand"><img src="/static/icon.svg" alt=""><span>JIV<em>//</em>DESKTOP</span></div>
     <button id="newChat" class="primary wide"><svg class="jic"><use href="#i-plus"/></svg> New chat</button>
-    <div class="sec-title">Agents <button id="addAgent" class="icon" title="New agent"><svg class="jic"><use href="#i-plus"/></svg></button></div>
+    <div class="sec-title">Agents <button id="addAgent" class="icon" title="New agent" aria-label="New agent"><svg class="jic"><use href="#i-plus"/></svg></button></div>
     <div id="agents"></div>
     <div class="sec-title">Conversations</div>
     <div id="convs"></div>
@@ -37,7 +37,7 @@
       <button id="openStudio" class="ghost hidden"><svg class="jic"><use href="#i-lock"/></svg> Studio 18+</button>
       <button id="openMedia" class="ghost"><svg class="jic"><use href="#i-wand"/></svg> Images &amp; Video</button>
       <button id="openSetupCenter" class="ghost"><svg class="jic"><use href="#i-bolt"/></svg> Setup Center</button>
-      <button id="toggleTheme" class="ghost" title="Theme"><svg class="jic"><use href="#i-contrast"/></svg></button>
+      <button id="toggleTheme" class="ghost" title="Theme" aria-label="Toggle theme"><svg class="jic"><use href="#i-contrast"/></svg></button>
     </div>
   </aside>
   <main>
@@ -49,13 +49,13 @@
     <div id="tips" class="tips hidden"><b><svg class="jic"><use href="#i-bulb"/></svg> Tips for small models:</b> say exactly what you want (topic, how many, level, format) ·
       one task per message · for more than ~20 items use <svg class="jic"><use href="#i-bolt"/></svg> Batch · press <svg class="jic"><use href="#i-refresh"/></svg> Regenerate or <svg class="jic"><use href="#i-edit"/></svg> Edit if an answer is off · <svg class="jic"><use href="#i-thumbup"/></svg>/<svg class="jic"><use href="#i-thumbdown"/></svg> teach Jiv
       <button class="icon" data-closetips="1" title="Hide tips"><svg class="jic"><use href="#i-x"/></svg></button></div>
-    <div id="messages"></div>
+    <div id="messages" role="log" aria-live="polite" aria-label="Chat messages"></div>
     <div id="attachChips" class="hidden"></div>
     <form id="composer">
-      <button type="button" id="attachBtn" class="icon attach" title="Attach files (or drag &amp; drop, or paste)"><svg class="jic"><use href="#i-clip"/></svg></button>
+      <button type="button" id="attachBtn" class="icon attach" title="Attach files (or drag &amp; drop, or paste)" aria-label="Attach files"><svg class="jic"><use href="#i-clip"/></svg></button>
       <input type="file" id="attachInput" multiple hidden>
-      <button type="button" id="improveBtn" class="icon attach" title="Improve this prompt (your original stays visible)"><svg class="jic"><use href="#i-wand"/></svg></button>
-      <textarea id="input" rows="1" placeholder="Message Jiv…  (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button type="button" id="improveBtn" class="icon attach" title="Improve this prompt (your original stays visible)" aria-label="Improve prompt"><svg class="jic"><use href="#i-wand"/></svg></button>
+      <textarea id="input" rows="1" aria-label="Message Jiv" placeholder="Message Jiv…  (Enter to send, Shift+Enter for a new line)"></textarea>
       <button type="submit" id="send" class="primary">Send</button>
       <button type="button" id="stop" class="danger hidden"><svg class="jic"><use href="#i-stop"/></svg> Stop</button>
       <span id="meter" class="meter muted small hidden"></span>
@@ -64,7 +64,7 @@
 </div>
 
 <div id="dropZone" class="hidden"><div><svg class="jic"><use href="#i-clip"/></svg> Drop files to attach</div></div>
-<div id="modal" class="hidden"><div class="card" id="modalCard"></div></div>
+<div id="modal" class="hidden" role="dialog" aria-modal="true" aria-label="Dialog"><div class="card" id="modalCard" tabindex="-1"></div></div>
 <script src="/static/icons.js"></script>
 <script src="/static/boot.js"></script>
 <script src="/static/md.js"></script>

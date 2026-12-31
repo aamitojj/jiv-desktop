@@ -33,8 +33,10 @@ def kind_of(name):
 
 def _xml_text(data, para_tags):
     """Plain text from an Office XML part: <w:t>/<a:t> runs, newline at paragraph ends."""
+    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise ValueError("XML with DOCTYPE/ENTITY declarations is rejected for safety.")
     out, cur = [], []
-    for ev, el in ET.iterparse(__import__("io").BytesIO(data), events=("end",)):
+    for ev, el in ET.iterparse(__import__("io").BytesIO(data), events=("end",)):  # nosec B314
         tag = el.tag.rsplit("}", 1)[-1]
         if tag == "t" and el.text: cur.append(el.text)
         elif tag == "tab": cur.append("\t")
@@ -70,7 +72,7 @@ def extract_xlsx(path, max_rows=2000):
     for ws in wb.worksheets:
         out.append(f"--- Sheet: {ws.title} ---")
         for i, row in enumerate(ws.iter_rows(values_only=True)):
-            if i >= max_rows: out.append(f"…(more rows not shown)"); break
+            if i >= max_rows: out.append("…(more rows not shown)"); break
             if any(v is not None for v in row): out.append(",".join("" if v is None else str(v) for v in row))
     wb.close(); return "\n".join(out)
 

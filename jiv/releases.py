@@ -9,7 +9,6 @@ Order of attempts for "is there a newer Jiv?":
 Every failure is turned into a CheckError with a plain-language message."""
 import asyncio, hashlib, json, os, random, re, socket, ssl, time
 from pathlib import Path
-from urllib.parse import quote
 import httpx
 from .config import data_dir
 

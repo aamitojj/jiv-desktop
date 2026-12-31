@@ -1,10 +1,11 @@
 """Tool implementations. Each tool declares whether it changes something (needs permission)."""
-import asyncio, html, json, os, platform, re, shutil, subprocess, sys, webbrowser
+import asyncio, json, os, platform, re, shlex, shutil, subprocess, sys, webbrowser
 from pathlib import Path
-from urllib.parse import quote_plus, unquote, urlparse, parse_qs
 import httpx
 
 IS_WIN, IS_MAC = sys.platform == "win32", sys.platform == "darwin"
+
+UA = {"User-Agent": "JivDesktop"}
 
 def default_shell():
     """Name of the shell run_shell uses by default on this OS."""
@@ -158,7 +159,11 @@ async def open_target(target: str):
     else:
         opener = "open" if sys.platform == "darwin" else "xdg-open"
         if shutil.which(opener) and (Path(target).exists() or "/" in target): subprocess.Popen([opener, target])
-        else: subprocess.Popen(target, shell=True)
+        else:
+            argv = shlex.split(target)
+            if not argv or not shutil.which(argv[0]):
+                return f"Could not open {target}: application not found"
+            subprocess.Popen(argv)
     return f"Opened {target}"
 
 async def read_clipboard():

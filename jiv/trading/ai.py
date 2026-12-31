@@ -207,7 +207,7 @@ def compact_data(snaps, cues, headlines, sentiment):
         lines.append("|".join(row))
     cue = ", ".join(f"{c['name']} {c['change_pct']:+.2f}%" for c in cues[:9]) or "unavailable"
     news = "\n".join("- " + h["title"][:140] for h in headlines[:6]) or "- none"
-    return f"DATA\n" + "\n".join(lines) + f"\nGlobal cues: {cue}\nRules sentiment: {sentiment}\nHeadlines:\n{news}"
+    return "DATA\n" + "\n".join(lines) + f"\nGlobal cues: {cue}\nRules sentiment: {sentiment}\nHeadlines:\n{news}"
 
 
 def setups_prompt(snaps, cues, headlines, sentiment, n, rules_hint):

@@ -127,7 +127,7 @@ def install_cmd(lid):
         return [b, "install"] + (["--cask"] if rt.get("brew_cask") else []) + [rt["brew"]]
     return None  # Linux: use your package manager
 
-JOBS = {}
+JOBS: dict = {}
 async def install(lid):
     """Run the installer; returns a job id. Caller must already have the user's permission."""
     cmd = install_cmd(lid)

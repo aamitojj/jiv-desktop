@@ -14,9 +14,8 @@ Facts this module relies on (Colibri docs/api.md, docs/SETTINGS.md, docs/install
   * One generation at a time; other requests queue (": waiting in the queue" SSE comments).
 Nothing here downloads or bundles Colibri.
 """
-import asyncio, json, os, platform, shutil, subprocess, sys, time
+import asyncio, json, os, shutil, subprocess, sys, time
 from pathlib import Path
-from urllib.parse import urlparse
 import httpx
 
 DEFAULT_PORT = 8000
@@ -45,9 +44,9 @@ def is_colibri_url(base_url, cfg=None):
     if cfg is not None and (cfg.get("provider") == "colibri") and norm_url(cfg.get("colibri_url") or DEFAULT_URL) == b: return True
     return b in KNOWN
 
-KNOWN = set()          # base urls (.../v1) that answered as Colibri
-GPU_ENV = {}         # 1.10.0: extra environment for a Colibri that Jiv starts (GPU choice)
-_health_cache = {}
+KNOWN: set[str] = set()          # base urls (.../v1) that answered as Colibri
+GPU_ENV: dict = {}         # 1.10.0: extra environment for a Colibri that Jiv starts (GPU choice)
+_health_cache: dict = {}
 
 def _headers(key):
     h = {"Accept": "application/json"}
@@ -344,7 +343,7 @@ def start():
     else: kw["start_new_session"] = True
     if GPU_ENV:   # 1.10.0: device choice from Settings (set by the server); Colibri reads COLI_CUDA / COLI_GPUS / COLI_VULKAN / COLI_VK_DEV*
         kw["env"] = {**os.environ, **GPU_ENV}
-    log = setup_home(); 
+    log = setup_home()
     try: log.mkdir(parents=True, exist_ok=True); out = open(log / "jiv-colibri-start.log", "ab")
     except Exception: out = subprocess.DEVNULL
     cmd = [plan["exe"]] + plan["args"]

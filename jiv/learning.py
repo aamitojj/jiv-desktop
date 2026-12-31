@@ -1,7 +1,7 @@
 """Practical self-learning without training: memories (facts/preferences), skills (saved working procedures/scripts)
 and lessons (from 👍/👎 feedback and corrections). Stored in SQLite; relevant items are retrieved with BM25 and
 injected into the system prompt under a small character budget."""
-import math, re, time, json
+import math, re, time
 from collections import Counter
 
 STOP = set("""a an the and or but if then so to of in on at for with by from as is are was were be been being am do does did

@@ -146,7 +146,7 @@ async def install_job(j, url, method="installer"):
         elif INSTALL_MODE == "windows":
             dest = Path(tempfile.gettempdir()) / "JivDesktop" / "OllamaSetup.exe"; dest.parent.mkdir(parents=True, exist_ok=True)
             log(j, f"Downloading {INSTALLER_URL}"); await _download(j, INSTALLER_URL, dest)
-            if not IS_WIN: os.chmod(dest, 0o755)
+            if not IS_WIN: os.chmod(dest, 0o700)
             log(j, "Running installer silently…")
             rc = await _run_proc(j, [str(dest), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
             if rc != 0:

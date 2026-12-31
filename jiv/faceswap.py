@@ -126,7 +126,7 @@ def status(install_dir):
 def check_celebrity_or_forbidden_text(*texts):
     """Best-effort check for obvious celebrity/public-figure names or nudify/undress terms."""
     from . import adult as AD
-    joined = " ".join(str(t or "") for t in texts).strip()
+    joined = AD.normalize_safety_text(" ".join(str(t or "") for t in texts)).strip()
     if not joined:
         return None
     norm = re.sub(r"[_\-.]+", " ", joined)
@@ -333,7 +333,7 @@ def _start(d: Path, py: str, gpu_mode: str, device_id: int):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace", bufsize=1, env=env, **kw,
     )
-    q = queue.Queue()
+    q: queue.Queue = queue.Queue()
     errors = []
 
     def read_out():

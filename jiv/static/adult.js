@@ -81,7 +81,7 @@ async function adStory(body) {
     <div class="row"><label>Characters</label><div id="adChars">${AD.chars.map(adCharRow).join("")}<button id="adAddChar" class="ghost">${icon("plus")} Add character</button></div></div>
     <div class="row"><label>Point of view</label><div class="hstack"><select id="adPov">${adOpts(st.povs, s.pov)}</select><select id="adTense" style="width:120px">${adOpts(st.tenses, s.tense)}</select><span class="muted small">tense</span></div></div>
     <div class="row"><label>Tone</label><div class="hstack"><select id="adTone">${adOpts(st.tones, s.tone)}</select></div></div>
-    <div class="row"><label>Heat level</label><select id="adHeat">${Object.entries(st.heats).map(([k, v]) => `<option value="${k}" ${(+s.heat || 3) == k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+    <div class="row"><label>Heat level</label><select id="adHeat">${Object.entries(st.heats).map(([k, v]) => `<option value="${k}" ${(+s.heat || 3) === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
     <div class="row"><label>Pacing</label><select id="adPacing">${Object.entries(st.pacings).map(([k, v]) => `<option value="${k}" ${(s.pacing || "balanced") === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
     <div class="row"><label>Scene length</label><select id="adLen">${Object.entries(st.lengths).map(([k, v]) => `<option value="${k}" ${(s.length || "medium") === k ? "selected" : ""}>${esc(k)} - ${esc(v)}</option>`).join("")}</select></div>
     <div class="row"><label>Style</label><input id="adStyle" value="${esc(s.style || "")}" placeholder="lyrical, witty banter, noir…"></div>

@@ -3,7 +3,7 @@
 A fixed offset is used on purpose: Windows' embedded Python has no tz database (zoneinfo
 would need the tzdata package), and India has no daylight saving time.
 """
-from datetime import datetime, timedelta, timezone, date, time
+from datetime import datetime, timedelta, timezone, time
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 

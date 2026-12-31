@@ -13,7 +13,7 @@ Hard limits enforced here in code (cannot be disabled, never retried or bypassed
      discard the file immediately and record it in the audit log.
   5. Every generation attempt (allowed, blocked, or discarded) is audit-logged.
 """
-import math, os, re
+import math, re
 from pathlib import Path
 from . import adult as AD
 
