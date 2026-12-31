@@ -190,8 +190,52 @@
     });
   }
 
+  function bindFaceswapInstall() {
+    document.querySelectorAll(".fs-install-btn").forEach(b => b.onclick = async () => {
+      const box = b.closest(".md-card") || b.parentElement.parentElement;
+      const out = box ? box.querySelector(".fs-inst-status") : null;
+      const say = t => { if (out) out.textContent = t; };
+      b.disabled = true;
+      say("Starting Face Swap installation…");
+      try {
+        const body = { enhancer: b.dataset.enh === "1", only_enhancer: b.dataset.onlyEnh === "1" };
+        const r = await api("/api/setup/center/faceswap", { method: "POST", body });
+        if (!r.ok) throw new Error(r.error || "Face Swap installation could not start.");
+        const timer = setInterval(async () => {
+          if (!b.isConnected) { clearInterval(timer); return; }
+          try {
+            const j = await api("/api/setup/center/job/" + r.job.id);
+            say(`${j.status}${j.current ? " · " + j.current : ""} · ${Math.round((j.progress || {}).pct || 0)}%`);
+            if (j.status !== "running") {
+              clearInterval(timer);
+              if ((j.done || []).some(x => x === "faceswap_engine" || x === "faceswap_enhancer")) {
+                say("Face Swap installed.");
+                openMedia();
+              } else {
+                const e = (j.errors || []).map(x => x.error).join("; ");
+                say("Installation failed" + (e ? ": " + e : "."));
+                b.disabled = false;
+              }
+            }
+          } catch (e) { clearInterval(timer); say(String(e.message || e)); b.disabled = false; }
+        }, 1000);
+      } catch (e) { say(String(e.message || e)); b.disabled = false; }
+    });
+  }
+
   // ---------------- Images & Video ----------------
   let medState = { mode: "txt2img", adult: false, inputPath: "", status: null };
+  let fsState = {
+    sourcePath: "", sourceName: "", sourceUrl: "", sourceKind: "upload",
+    targetPath: "", targetName: "", targetUrl: "", targetKind: "image", videoInfo: null,
+    consent: false, enhance: false, startFrame: 0, endFrame: "", previewUrl: "", stream: null,
+  };
+  function stopCam() {
+    if (fsState.stream) {
+      try { fsState.stream.getTracks().forEach(t => t.stop()); } catch {}
+      fsState.stream = null;
+    }
+  }
 
   async function openMedia() {
     if (medPoll) { clearInterval(medPoll); medPoll = null; }
@@ -203,16 +247,18 @@
   function renderMedia() {
     const st = medState.status; if (!st) return;
     const adultOn = st.adult_enabled && medState.adult;
+    stopCam();
     const modes = [
       ["txt2img", "Text to Image", false],
       ["img2img", "Variations", true],
       ["upscale", "Upscale 4×", true],
       ["txt2vid", "Text to Video", false],
       ["img2vid", "Image to Video", true],
+      ["faceswap", "Face Swap", true],
     ];
-    if (adultOn && modes.find(m => m[0] === medState.mode && m[2])) medState.mode = "txt2img";
+    if (adultOn && (medState.mode === "faceswap" || modes.find(m => m[0] === medState.mode && m[2]))) medState.mode = "txt2img";
 
-    const tabs = modes.map(([id, lbl, usesImg]) => {
+    const tabs = modes.filter(([id]) => !(adultOn && id === "faceswap")).map(([id, lbl, usesImg]) => {
       const dis = adultOn && usesImg;
       return `<button type="button" class="md-tab ${medState.mode === id ? "active" : ""}" data-mode="${id}" ${dis ? "disabled title='Input images are disabled in Adult Studio'" : ""}>${esc(lbl)}</button>`;
     }).join("");
@@ -227,10 +273,10 @@
 
     const gal = (st.gallery || []).length
       ? st.gallery.map(it => `<div class="md-gal-item">
-          ${it.kind === "video" ? `<img src="${esc(it.url)}" alt="${esc(it.prompt)}">` : `<img src="${esc(it.url)}" alt="${esc(it.prompt)}">`}
+          ${it.kind === "video" && /\.(mp4|webm|mov|m4v)$/i.test(it.file || it.url || "") ? `<video src="${esc(it.url)}?t=${encodeURIComponent(TOKEN)}" controls muted playsinline></video>` : `<img src="${esc(it.url)}?t=${encodeURIComponent(TOKEN)}" alt="${esc(it.prompt)}">`}
           <div class="muted small">${esc(it.prompt.slice(0, 70))}</div>
           <div class="muted small">Seed ${it.seed} · ${esc(it.mode)}</div>
-          <div class="hstack"><a href="${esc(it.url)}" download class="md-link">Save</a> <button type="button" class="danger ghost md-del" data-id="${esc(it.id)}">Delete</button></div>
+          <div class="hstack"><a href="${esc(it.url)}?t=${encodeURIComponent(TOKEN)}" download class="md-link">Save</a> <button type="button" class="danger ghost md-del" data-id="${esc(it.id)}">Delete</button></div>
         </div>`).join("")
       : `<div class="muted small">No generated images or videos yet.</div>`;
 
@@ -264,10 +310,65 @@
         </div>`;
       })()}
       ${adultOn ? `<div class="md-warn">18+ Adult Studio active: fictional adults only. Minors, real/identifiable people and non-consent are strictly blocked. Input images (img2img, img2video, upscaling, face reference) are disabled.</div>` : ""}
-      ${(adultOn || needsImg) && st.safety_classifier && !st.safety_classifier.ready
+      ${(adultOn || needsImg || medState.mode === "faceswap") && st.safety_classifier && !st.safety_classifier.ready
         ? safetyNotice(st.safety_classifier.reason) : ""}
       <div class="md-tabs">${tabs}</div>
-      <div class="md-card">
+      ${medState.mode === "faceswap" && !adultOn ? (() => {
+        const fs = st.faceswap || {};
+        const vi = fsState.videoInfo || {};
+        const isTgtVid = fsState.targetKind === "video";
+        return `${!fs.ready ? `<div class="md-card" id="fsInstallCard">
+          <div class="md-warn">Face Swap engine is not installed yet (${esc(fs.reason || "missing")}).</div>
+          <div class="muted small">Downloads GHOST 256 (Apache-2.0), YuNet (MIT), ArcFace (InsightFace Non-Commercial, personal/research) &amp; ONNX Runtime (~0.75 GB) plus the required local safety check.</div>
+          <div class="md-actions">
+            <button type="button" class="primary fs-install-btn" data-enh="0">Install Face Swap</button>
+            <button type="button" class="ghost fs-install-btn" data-enh="1">Install with GFPGAN Enhancer (+0.34 GB)</button>
+          </div>
+          <div class="fs-inst-status muted small"></div>
+        </div>` : ""}
+        <div class="md-card" id="fsPanel">
+          <h4>Face Swap (Photo &amp; Video · Non-Sexual Only)</h4>
+          <div class="md-grid">
+            <div>
+              <label>1. Source face (photo or webcam)</label>
+              <div class="hstack" style="gap:6px;flex-wrap:wrap">
+                <input type="file" id="fsSrcFile" accept="image/png,image/jpeg,image/webp" style="flex:1">
+                <button type="button" id="fsWebcamBtn" class="ghost">📷 Use my face</button>
+              </div>
+              <div id="fsCamBox" class="fs-prev-box" style="display:none">
+                <video id="fsCamVid" autoplay playsinline muted></video>
+                <div class="md-actions" style="justify-content:center">
+                  <button type="button" id="fsCamSnap" class="primary">Capture my face</button>
+                  <button type="button" id="fsCamCancel" class="ghost">Cancel</button>
+                </div>
+              </div>
+              ${fsState.sourceUrl ? `<div class="fs-prev-box"><img src="${esc(fsState.sourceUrl)}" alt="Source face"><div class="muted small">${fsState.sourceKind === "webcam" ? "Webcam capture (Use my face)" : esc(fsState.sourceName)}</div></div>` : `<div class="muted small" style="margin-top:6px">Choose a clear frontal photo or click "Use my face".</div>`}
+              ${fsState.sourceKind !== "webcam" ? `<div class="fs-consent"><label><input type="checkbox" id="fsConsent" style="width:auto" ${fsState.consent ? "checked" : ""}> <span>I confirm I own this image or have explicit permission from the person shown. (Recorded in audit log.)</span></label></div>` : `<div class="muted small" style="margin-top:6px">Self-capture via webcam confirmed.</div>`}
+            </div>
+            <div>
+              <label>2. Target photo or video</label>
+              <input type="file" id="fsTgtFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-msvideo">
+              ${fsState.targetUrl ? `<div class="fs-prev-box">${isTgtVid ? `<video src="${esc(fsState.targetUrl)}" controls muted playsinline></video>` : `<img src="${esc(fsState.targetUrl)}" alt="Target media">`}<div class="muted small">${esc(fsState.targetName)}${isTgtVid && vi.frames ? ` · ${vi.frames} frames · ${vi.fps} fps · ${vi.duration_s}s` : ""}</div></div>` : `<div class="muted small" style="margin-top:6px">Choose a PNG/JPG/WEBP photo or MP4/MOV/WEBM video.</div>`}
+              ${isTgtVid ? `<div class="md-grid" style="margin-top:8px">
+                <div><label>Start frame</label><input id="fsStartFrame" type="number" min="0" value="${fsState.startFrame || 0}"></div>
+                <div><label>End frame (blank = end)</label><input id="fsEndFrame" type="number" min="0" value="${esc(fsState.endFrame)}" placeholder="${vi.frames ? vi.frames - 1 : ""}"></div>
+              </div><div class="muted small" style="margin-top:4px">Original audio for the trimmed range is preserved automatically.</div>` : ""}
+            </div>
+          </div>
+          <div class="md-actions" style="margin-top:10px;justify-content:space-between">
+            <label class="hstack" style="margin:0;color:var(--text)"><input type="checkbox" id="fsEnhance" style="width:auto" ${fsState.enhance ? "checked" : ""}> <span>Enhance face (GFPGAN v1.4)</span> ${fs.enhancer_ready ? `<span class="tag ok">Installed</span>` : `<button type="button" class="ghost fs-install-btn" data-only-enh="1" style="padding:2px 8px;font-size:11px">Install Enhancer (0.34 GB)</button>`}</label>
+            <div class="fs-inst-status muted small"></div>
+          </div>
+          <div class="fs-note">Safeguards enforced: non-sexual content only (NSFW &amp; minor checks on source, target, and output), unavailable in Adult Studio, permanent visible <b>"AI-edited"</b> watermark + EXIF/XMP/MP4 metadata, and full audit logging. Celebrity filename/text checks are best-effort.</div>
+          <div class="md-actions">
+            <button type="button" id="fsPreviewBtn" class="ghost">Preview</button>
+            <button type="button" id="fsRunBtn" class="primary">Swap Face</button>
+            <span id="fsStatus" class="muted small"></span>
+          </div>
+          <div id="fsMsg"></div>
+          ${fsState.previewUrl ? `<div class="fs-prev-box" id="fsPreviewBox"><div class="muted small">Watermarked preview (AI-edited)</div><img src="${esc(fsState.previewUrl)}" alt="Face swap preview"></div>` : ""}
+        </div>`;
+      })() : `<div class="md-card">
         <div class="md-grid">
           <div><label>Preset</label><select id="mdPreset">${presetOpts}</select></div>
           <div><label>Model</label><select id="mdModel">${modelOpts || "<option value='v1-5-pruned-emaonly.safetensors'>v1-5-pruned-emaonly.safetensors</option>"}</select></div>
@@ -287,13 +388,14 @@
           <span id="mdEta" class="muted small">Estimating ETA…</span>
         </div>
         <div id="mdMsg"></div>
-      </div>
+      </div>`}
       <div class="md-card"><h4>Queue</h4><div id="mdQueue">${qHtml}</div></div>
       <div class="md-card"><h4>Local gallery</h4><div class="md-gal">${gal}</div></div>
     </div>`);
     $("#modalCard").classList.add("wide");
 
     bindSafety();
+    bindFaceswapInstall();
     document.querySelectorAll(".md-tab").forEach(b => b.onclick = () => { medState.mode = b.dataset.mode; renderMedia(); });
     $("#mdToSetup").onclick = () => openSetupCenter();
     if ($("#mdStartComfy")) $("#mdStartComfy").onclick = async () => {
@@ -316,7 +418,7 @@
       ).join("");
       out.innerHTML = `<table class="md-tbl" style="margin-top:6px"><thead><tr><th>Mode</th><th>Images</th><th>Time</th><th>Throughput</th><th>vs Single</th></tr></thead><tbody>${rows}</tbody></table>`;
     };
-    $("#mdPreset").onchange = () => {
+    if ($("#mdPreset")) $("#mdPreset").onchange = () => {
       const pr = (st.presets || []).find(x => x.id === $("#mdPreset").value);
       if (!pr) return;
       if (pr.width) $("#mdW").value = pr.width;
@@ -333,8 +435,8 @@
       medState.inputPath = d.path; $("#mdImgStat").textContent = "Uploaded: " + d.name;
     };
     ["#mdW", "#mdH", "#mdSteps", "#mdModel", "#mdFrames"].forEach(sel => { if ($(sel)) $(sel).onchange = updateEta; });
-    updateEta();
-    $("#mdGo").onclick = generateNow;
+    if ($("#mdGo")) { updateEta(); $("#mdGo").onclick = generateNow; }
+    if (medState.mode === "faceswap" && !adultOn) bindFaceswapPanel();
     document.querySelectorAll(".md-del").forEach(b => b.onclick = async () => {
       await api("/api/media/item/" + b.dataset.id, { method: "DELETE" });
       openMedia();
@@ -349,6 +451,134 @@
       width: +($("#mdW")?.value || 512), height: +($("#mdH")?.value || 512), frames: +($("#mdFrames")?.value || 25)
     } });
     if ($("#mdEta")) $("#mdEta").textContent = `Estimated time on ${r.tier_label}: ~${fmtSec(r.eta_s)}`;
+  }
+
+  function bindFaceswapPanel() {
+    if ($("#fsConsent")) $("#fsConsent").onchange = e => { fsState.consent = e.target.checked; };
+    if ($("#fsEnhance")) $("#fsEnhance").onchange = e => { fsState.enhance = e.target.checked; };
+    if ($("#fsStartFrame")) $("#fsStartFrame").onchange = e => { fsState.startFrame = Math.max(0, +e.target.value || 0); };
+    if ($("#fsEndFrame")) $("#fsEndFrame").onchange = e => { fsState.endFrame = e.target.value.trim(); };
+
+    async function uploadFs(file, role, name) {
+      const r = await fetch("/api/faceswap/upload", {
+        method: "POST",
+        headers: { "X-Jiv-Token": TOKEN, "X-Filename": name || file.name || "upload.png", "X-Role": role, "X-Adult-Mode": "0" },
+        body: file,
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || d.error || "Upload rejected");
+      return d;
+    }
+
+    if ($("#fsSrcFile")) $("#fsSrcFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const d = await uploadFs(f, "source", f.name);
+        fsState.sourcePath = d.path; fsState.sourceName = d.name; fsState.sourceUrl = d.url + "?t=" + encodeURIComponent(TOKEN);
+        fsState.sourceKind = "upload"; fsState.previewUrl = "";
+        renderMedia();
+      } catch (err) { $("#fsMsg").innerHTML = `<div class="md-err">${esc(err.message || err)}</div>`; }
+    };
+
+    if ($("#fsTgtFile")) $("#fsTgtFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const d = await uploadFs(f, "target", f.name);
+        fsState.targetPath = d.path; fsState.targetName = d.name; fsState.targetUrl = d.url + "?t=" + encodeURIComponent(TOKEN);
+        fsState.targetKind = d.kind; fsState.videoInfo = d.video_info || null;
+        fsState.startFrame = 0; fsState.endFrame = ""; fsState.previewUrl = "";
+        renderMedia();
+      } catch (err) { $("#fsMsg").innerHTML = `<div class="md-err">${esc(err.message || err)}</div>`; }
+    };
+
+    if ($("#fsWebcamBtn")) $("#fsWebcamBtn").onclick = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        $("#fsMsg").innerHTML = `<div class="md-err">Webcam capture is not available in this browser.</div>`;
+        return;
+      }
+      try {
+        stopCam();
+        fsState.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        $("#fsCamBox").style.display = "block";
+        $("#fsCamVid").srcObject = fsState.stream;
+      } catch (err) {
+        $("#fsMsg").innerHTML = `<div class="md-err">Could not open webcam: ${esc(err.message || err)}</div>`;
+      }
+    };
+    if ($("#fsCamCancel")) $("#fsCamCancel").onclick = () => { stopCam(); if ($("#fsCamBox")) $("#fsCamBox").style.display = "none"; };
+    if ($("#fsCamSnap")) $("#fsCamSnap").onclick = async () => {
+      const v = $("#fsCamVid"); if (!v || !v.videoWidth) return;
+      const c = document.createElement("canvas");
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext("2d").drawImage(v, 0, 0);
+      stopCam();
+      const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.92));
+      try {
+        const d = await uploadFs(blob, "webcam", "webcam_self.jpg");
+        fsState.sourcePath = d.path; fsState.sourceName = "webcam_self.jpg"; fsState.sourceUrl = d.url + "?t=" + encodeURIComponent(TOKEN);
+        fsState.sourceKind = "webcam"; fsState.consent = true; fsState.previewUrl = "";
+        renderMedia();
+      } catch (err) { $("#fsMsg").innerHTML = `<div class="md-err">${esc(err.message || err)}</div>`; }
+    };
+
+    function fsPayload() {
+      return {
+        source_path: fsState.sourcePath, source_name: fsState.sourceName, source_kind: fsState.sourceKind,
+        target_path: fsState.targetPath, target_name: fsState.targetName,
+        consent_confirmed: fsState.sourceKind === "webcam" ? true : !!fsState.consent,
+        enhance: !!fsState.enhance,
+        start_frame: +($("#fsStartFrame")?.value ?? fsState.startFrame ?? 0),
+        end_frame: ($("#fsEndFrame")?.value ?? fsState.endFrame ?? "").toString().trim() === "" ? -1 : +($("#fsEndFrame")?.value ?? fsState.endFrame),
+        adult_mode: false,
+      };
+    }
+
+    function showFsErr(d) {
+      const err = esc(d.error || d.detail || "Face Swap blocked or failed.");
+      let extra = "";
+      if (d.needs_safety_install) extra = `<div class="md-actions"><button type="button" class="md-install-safety">Install safety check</button></div><div class="md-safety-status muted small"></div>`;
+      else if (d.needs_faceswap_install) extra = `<div class="md-actions"><button type="button" class="primary fs-install-btn" data-enh="0">Install Face Swap</button></div><div class="fs-inst-status muted small"></div>`;
+      $("#fsMsg").innerHTML = `<div class="md-err">${err}</div>${extra}`;
+      bindSafety(); bindFaceswapInstall();
+    }
+
+    if ($("#fsPreviewBtn")) $("#fsPreviewBtn").onclick = async () => {
+      $("#fsStatus").textContent = "Checking safety and generating preview…";
+      $("#fsMsg").innerHTML = "";
+      const r = await fetch("/api/faceswap/preview", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Jiv-Token": TOKEN },
+        body: JSON.stringify(fsPayload()),
+      });
+      const d = await r.json();
+      $("#fsStatus").textContent = "";
+      if (!r.ok || !d.ok) { showFsErr(d); return; }
+      fsState.previewUrl = d.url + "?t=" + encodeURIComponent(TOKEN) + "&v=" + Date.now();
+      renderMedia();
+    };
+
+    if ($("#fsRunBtn")) $("#fsRunBtn").onclick = async () => {
+      $("#fsStatus").textContent = "Checking safety and starting swap…";
+      $("#fsMsg").innerHTML = "";
+      const r = await fetch("/api/faceswap/run", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Jiv-Token": TOKEN },
+        body: JSON.stringify(fsPayload()),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) { $("#fsStatus").textContent = ""; showFsErr(d); return; }
+      $("#fsStatus").textContent = `Queued ${d.job.id} (ETA ~${fmtSec(d.job.eta_s)})…`;
+      if (medPoll) clearInterval(medPoll);
+      medPoll = setInterval(async () => {
+        if (!$("#mdQueue")) { clearInterval(medPoll); medPoll = null; return; }
+        const j = await api("/api/media/job/" + d.job.id);
+        if (j.status === "done" || j.status === "error" || j.status === "discarded") {
+          clearInterval(medPoll); medPoll = null;
+          await openMedia();
+          if (j.status !== "done" && $("#fsMsg")) showFsErr({ error: j.error, needs_safety_install: j.needs_safety_install });
+        } else if ($("#fsStatus")) {
+          $("#fsStatus").textContent = `Swapping (${j.progress || 0}% · ETA ~${fmtSec(j.eta_s || 0)})…`;
+        }
+      }, 900);
+    };
   }
 
   async function generateNow() {

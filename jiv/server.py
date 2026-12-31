@@ -1,7 +1,7 @@
 import asyncio, json, uuid, re
 from pathlib import Path
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from .config import Config, PROVIDERS, SESSION_TOKEN, data_dir
 from .db import DB
@@ -25,8 +25,9 @@ try:
     COLI.GPU_ENV = _DV.apply_env_for_start(cfg.data, "colibri")   # 1.10.0: saved GPU choice for a Colibri that Jiv starts
 except Exception: pass
 from . import agent as _AG; _AG.BATCH_MGR["m"] = batch
-from . import setup_center as SC, comfy as CM, media_safety as MS
+from . import setup_center as SC, comfy as CM, media_safety as MS, faceswap as FS
 setup_jobs = SC.SetupJobs(); media = CM.MediaManager(cfg, db); _AG.MEDIA_MGR["m"] = media
+faceswap_mgr = FS.FaceSwapManager(media, db, cfg)
 RUNS = {}
 RUN_CONV = {}   # run id -> {"conv": conversation id}
 app = FastAPI(title="Jiv Desktop", docs_url=None, redoc_url=None, openapi_url=None)
@@ -48,6 +49,8 @@ async def guard(request: Request, call_next):
     if not tok and request.method == "GET" and request.url.path.startswith("/api/batch/jobs/") and "/download/" in request.url.path:
         tok = request.query_params.get("t")  # download links
     if not tok and request.method == "GET" and request.url.path.startswith("/api/builder/projects/") and "/download/" in request.url.path:
+        tok = request.query_params.get("t")
+    if not tok and request.method == "GET" and (request.url.path.startswith("/api/media/file/") or request.url.path.startswith("/api/faceswap/input/")):
         tok = request.query_params.get("t")
     if request.url.path.startswith("/api/") and tok != SESSION_TOKEN:
         return JSONResponse({"error": "missing or invalid session token"}, 403)
@@ -1576,6 +1579,15 @@ def _safety_status(idir):
     return st
 
 
+def _faceswap_status(idir):
+    st = FS.status(idir)
+    latest = next((dict(j) for j in reversed(list(setup_jobs.jobs.values()))
+                   if any(x in j.get("items", []) for x in ("faceswap_engine", "faceswap_enhancer"))
+                   and j.get("install_dir") == idir), None)
+    st["job"] = latest
+    return st
+
+
 async def _auto_install_adult_safety():
     """Automatically install the required classifier for an enabled Adult Studio when ComfyUI exists."""
     from . import safety_classifier as SF
@@ -1608,6 +1620,7 @@ async def setup_center_plan(install_dir: str = ""):
     plan["latest_job"] = setup_jobs.latest()
     plan["adult_enabled"] = bool(AD_.enabled(cfg))
     plan["safety_classifier"] = _safety_status(idir)
+    plan["faceswap"] = _faceswap_status(idir)
     plan["configured_dir"] = cfg.get("media_install_dir") or SC.default_install_dir()
     return plan
 
@@ -1716,6 +1729,7 @@ async def media_status():
         "comfy": ping, "checkpoints": ckpts, "local_models": local_models, "presets": CM.PRESETS, "gpu_plan": media.gpu_plan(), "media_gpu_mode": cfg.get("media_gpu_mode", "auto"),
         "tier": tier, "adult_enabled": adult_on, "install_dir": idir,
         "safety_classifier": _safety_status(idir),
+        "faceswap": _faceswap_status(idir),
         "comfy_installed": SC.is_installed({"kind": "comfyui"}, idir),
         "gallery": media.gallery(), "jobs": list(media.jobs.values())[-20:],
     }
@@ -1813,3 +1827,103 @@ async def media_benchmark(request: Request):
         height=int(b.get("height") or 512),
         steps=int(b.get("steps") or 12),
     )
+
+
+# ---------------- Jiv 1.13.0: Local Face Swap (Non-sexual only; unavailable in Adult Studio) ----------------
+@app.post("/api/setup/center/faceswap")
+async def setup_center_faceswap(req: Request):
+    """Install or repair the Face Swap engine (and optional GFPGAN enhancer) + required safety check."""
+    try:
+        d = await req.json()
+    except Exception:
+        d = {}
+    idir = str((d or {}).get("install_dir") or "").strip() or cfg.get("media_install_dir") or SC.default_install_dir()
+    want_enh = bool((d or {}).get("enhancer"))
+    only_enh = bool((d or {}).get("only_enhancer"))
+    for j in setup_jobs.jobs.values():
+        if j.get("status") == "running" and j.get("install_dir") == idir and any(
+            x in j.get("items", []) for x in ("faceswap_engine", "faceswap_enhancer")
+        ):
+            return {"ok": True, "job": j, "already": True}
+    try:
+        req_ids = ["faceswap_enhancer"] if only_enh else (["faceswap_engine", "faceswap_enhancer"] if want_enh else ["faceswap_engine"])
+        ids = SC.with_safety_dependencies(req_ids, idir, adult_enabled=False)
+        tier = await asyncio.to_thread(SC.classify_tier)
+        cfg.update({"media_install_dir": idir})
+        FS.reset(idir)
+        job = setup_jobs.start_install(ids, idir, tier,
+                                       audit_fn=lambda tool, args, dec: db.audit("SetupCenter", tool, args, dec))
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "job": job}
+
+
+@app.post("/api/faceswap/upload")
+async def faceswap_upload(req: Request):
+    """Upload a source photo, webcam capture, or target photo/video for Face Swap. Rejected in Adult Studio."""
+    if req.headers.get("X-Adult-Mode") == "1":
+        raise HTTPException(403, "Face Swap is not available in Adult Studio.")
+    role = (req.headers.get("X-Role") or "target").lower()
+    raw_name = req.headers.get("X-Filename") or ("webcam.jpg" if role == "webcam" else "upload.png")
+    ext = Path(raw_name).suffix.lower()
+    body = await req.body()
+    if role in ("source", "webcam"):
+        if ext not in FS.IMAGE_EXTS:
+            raise HTTPException(400, "Source face must be a PNG, JPG, or WEBP image.")
+        if not body or len(body) > 25 * 1024 * 1024:
+            raise HTTPException(400, "Empty or too large source image (max 25 MB).")
+    else:
+        if ext not in FS.IMAGE_EXTS + FS.VIDEO_EXTS:
+            raise HTTPException(400, "Target must be an image (PNG/JPG/WEBP) or video (MP4/MOV/MKV/WEBM/AVI).")
+        if not body or len(body) > 150 * 1024 * 1024:
+            raise HTTPException(400, "Empty or too large target file (max 150 MB).")
+    up_dir = media.root / "inputs" / "faceswap"
+    up_dir.mkdir(parents=True, exist_ok=True)
+    safe_id = uuid.uuid4().hex[:10]
+    p = up_dir / f"fs_{role}_{safe_id}{ext}"
+    p.write_bytes(body)
+    is_video = ext in FS.VIDEO_EXTS
+    vinfo = await asyncio.to_thread(FS.probe_video, p) if is_video else None
+    return {
+        "ok": True, "path": str(p), "name": raw_name, "stored_name": p.name,
+        "kind": "video" if is_video else "image", "role": role,
+        "url": f"/api/faceswap/input/{p.name}", "video_info": vinfo,
+    }
+
+
+@app.get("/api/faceswap/input/{fname}")
+async def faceswap_input_file(fname: str):
+    if "/" in fname or "\\" in fname or ".." in fname:
+        raise HTTPException(400, "invalid filename")
+    p = media.root / "inputs" / "faceswap" / fname
+    if not p.exists() or not p.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(p, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/api/faceswap/preview")
+async def faceswap_preview(req: Request):
+    if req.headers.get("X-Adult-Mode") == "1":
+        raise HTTPException(403, "Face Swap is not available in Adult Studio.")
+    d = await req.json()
+    if bool(d.get("adult_mode")) or bool(d.get("adult")):
+        raise HTTPException(403, "Face Swap is not available in Adult Studio.")
+    res = await faceswap_mgr.preview(d, adult_mode=False)
+    if not res.get("ok"):
+        return JSONResponse(res, status_code=int(res.get("status") or 400))
+    return res
+
+
+@app.post("/api/faceswap/run")
+async def faceswap_run(req: Request):
+    if req.headers.get("X-Adult-Mode") == "1":
+        raise HTTPException(403, "Face Swap is not available in Adult Studio.")
+    d = await req.json()
+    if bool(d.get("adult_mode")) or bool(d.get("adult")):
+        raise HTTPException(403, "Face Swap is not available in Adult Studio.")
+    idir = cfg.get("media_install_dir") or SC.default_install_dir()
+    await asyncio.to_thread(MS.ensure_classifier, idir)
+    res = faceswap_mgr.enqueue(d, adult_mode=False)
+    if not res.get("ok"):
+        return JSONResponse(res, status_code=int(res.get("status") or 400))
+    return res

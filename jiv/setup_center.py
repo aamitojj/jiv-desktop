@@ -194,6 +194,18 @@ COMPONENTS = [
      "size_gb": 0.9, "extract_gb": 1.2, "license": "Apache-2.0; MIT (YuNet face detector)", "tiers": [], "optional": True,
      "note": "Runs offline in ComfyUI's Python environment using Falconsai NSFW detection, FairFace ViT age estimation and OpenCV YuNet. Required for Adult Studio and for normal-mode image input."},
 
+    # ---- Local Face Swap engine & optional enhancer (1.13.0) ----
+    {"id": "faceswap_engine", "kind": "faceswap_engine", "name": "Face Swap Engine (GHOST 256 + ONNX Runtime)",
+     "size_gb": 0.75, "extract_gb": 1.1,
+     "license": "GHOST: Apache-2.0; YuNet: MIT; ArcFace w600k_r50: InsightFace Non-Commercial (personal/research)",
+     "tiers": [], "optional": True,
+     "note": "Offline photo & video face swap using GHOST 256, OpenCV YuNet, and ArcFace on ONNX Runtime (DirectML/CUDA/CPU). Fits 4 GB GPUs (GTX 1650) and CPU. Non-sexual content only; never available in Adult Studio."},
+    {"id": "faceswap_enhancer", "kind": "faceswap_enhancer", "name": "Face Swap Enhancer (GFPGAN v1.4 ONNX)",
+     "size_gb": 0.34, "extract_gb": 0.5,
+     "license": "Apache-2.0 (with upstream StyleGAN2/DFDNet third-party notices)",
+     "tiers": [], "optional": True,
+     "note": "Optional 512×512 face restoration for sharper Face Swap results."},
+
     # ---- Video models (short clips, with clear low-VRAM warnings) ----
     {"id": "vid_wan13b", "kind": "video_model", "family": "wan21", "subdir": "diffusion_models",
      "filename": "Wan2_1-T2V-1_3B_fp8_e4m3fn.safetensors", "name": "Wan 2.1 T2V 1.3B FP8 (short video)",
@@ -223,6 +235,12 @@ def component_path(item, install_dir):
     if k == "safety_classifier":
         from .safety_classifier import classifier_dir
         return classifier_dir(d)
+    if k == "faceswap_engine":
+        from .faceswap import engine_dir
+        return engine_dir(d)
+    if k == "faceswap_enhancer":
+        from .faceswap import engine_dir, MANIFEST
+        return engine_dir(d) / MANIFEST["enhancer"][0]["file"]
     if k == "comfy_node":
         return comfy_root(d) / item["dest_rel"]
     if k == "comfyui":
@@ -237,6 +255,12 @@ def is_installed(item, install_dir, ollama_models=()):
     if k == "safety_classifier":
         from . import safety_classifier as SF
         return SF.status(install_dir)["ready"]
+    if k == "faceswap_engine":
+        from . import faceswap as FS
+        return FS.status(install_dir)["ready"]
+    if k == "faceswap_enhancer":
+        from . import faceswap as FS
+        return FS.status(install_dir)["enhancer_ready"]
     if k == "ollama":
         return bool(shutil.which("ollama"))
     if k == "ollama_model":
@@ -292,6 +316,9 @@ def build_plan(hw=None, gpus=None, install_dir=None, include_adult=False, ollama
             fits = True
         elif c["id"] == "safety_classifier":
             rec = bool(include_adult)
+            fits = True
+        elif c["id"] in ("faceswap_engine", "faceswap_enhancer"):
+            rec = False
             fits = True
         inst = is_installed(c, idir, ollama_models)
         it = {**c, "required": bool(c["id"] == "safety_classifier" and include_adult), "fits_tier": fits, "recommended": rec, "installed": inst}
@@ -445,6 +472,9 @@ def uninstall_component(comp_id, install_dir):
         if item["kind"] in ("safety_classifier", "comfyui"):
             from . import safety_classifier as SF
             SF.reset(install_dir)
+        if item["kind"] in ("faceswap_engine", "faceswap_enhancer", "comfyui"):
+            from . import faceswap as FS
+            FS.reset(install_dir)
         if p.is_dir():
             shutil.rmtree(p)
         else:
@@ -473,7 +503,12 @@ def with_safety_dependencies(comp_ids, install_dir, adult_enabled=False):
     media = any(by_id.get(i, {}).get("kind") in ("comfyui", "image_model", "video_model", "upscale_model", "safety_classifier")
                 for i in ids)
     adult_pick = any(by_id.get(i, {}).get("adult_only") for i in ids)
-    if (adult_pick or (adult_enabled and (media or SF.comfy_python(install_dir)))) and SF.COMPONENT not in ids:
+    fs_pick = any(i in ("faceswap_engine", "faceswap_enhancer") for i in ids)
+    if fs_pick and "faceswap_engine" not in ids:
+        from . import faceswap as FS
+        if not FS.status(install_dir)["ready"]:
+            ids.append("faceswap_engine")
+    if (adult_pick or fs_pick or (adult_enabled and (media or SF.comfy_python(install_dir)))) and SF.COMPONENT not in ids:
         # Existing adult users upgrading: any media install, or any setup install once ComfyUI exists,
         # brings in the required classifier.
         if not SF.status(install_dir)["ready"]:
@@ -481,8 +516,11 @@ def with_safety_dependencies(comp_ids, install_dir, adult_enabled=False):
     if SF.COMPONENT in ids and not SF.comfy_python(install_dir) and "comfyui" not in ids:
         ids.insert(0, "comfyui")
     if SF.COMPONENT in ids:
-        rest = [i for i in ids if i not in ("comfyui", SF.COMPONENT)]
-        ids = (["comfyui"] if "comfyui" in ids else []) + [SF.COMPONENT] + rest
+        head = (["comfyui"] if "comfyui" in ids else []) + [SF.COMPONENT]
+        if "faceswap_engine" in ids:
+            head.append("faceswap_engine")
+        rest = [i for i in ids if i not in head]
+        ids = head + rest
     return ids
 
 
@@ -571,6 +609,94 @@ async def install_safety_classifier(install_dir, job, ev=None):
     return d
 
 
+async def _run_subproc(args, timeout=1800):
+    kw = {"creationflags": NOWIN} if IS_WIN else {}
+    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE, **kw)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except BaseException:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+    if proc.returncode != 0:
+        detail = (err or out).decode("utf-8", "replace")[-800:]
+        raise RuntimeError(f"Setup command failed (exit {proc.returncode}): {detail}")
+    return out.decode("utf-8", "replace")
+
+
+async def install_faceswap_engine(install_dir, tier, job, ev=None):
+    """Install ONNX Runtime (DirectML/CUDA/CPU) and GHOST 256 face-swap models into ComfyUI's Python env."""
+    from . import safety_classifier as SF, faceswap as FS
+    py = SF.comfy_python(install_dir)
+    if not py:
+        raise RuntimeError("Install ComfyUI first; Face Swap runs in its Python environment.")
+    d = FS.engine_dir(install_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(FS.reset, install_dir)
+    (d / "installed.json").unlink(missing_ok=True)
+
+    probe_code = (
+        "import importlib.util, json; "
+        "need = [m for m in ('onnxruntime','cv2','PIL','numpy') if importlib.util.find_spec(m) is None]; "
+        "print(json.dumps(need))"
+    )
+    missing_mods = json.loads((await _run_subproc([py, "-c", probe_code], timeout=120)).strip().splitlines()[-1])
+    pkgs = []
+    if "onnxruntime" in missing_mods:
+        if IS_WIN and (tier or {}).get("id") != "cpu_only":
+            pkgs.append("onnxruntime-directml")
+        elif (tier or {}).get("cuda"):
+            pkgs.append("onnxruntime-gpu")
+        else:
+            pkgs.append("onnxruntime")
+    if "cv2" in missing_mods:
+        pkgs.append("opencv-python-headless>=4.8,<5")
+    if "PIL" in missing_mods:
+        pkgs.append("pillow")
+    if "numpy" in missing_mods:
+        pkgs.append("numpy")
+    if pkgs:
+        check_disk_space(d, 500 * 1024 ** 2)
+        await _run_subproc([py, "-m", "pip", "install", "--no-input", "--disable-pip-version-check"] + pkgs)
+
+    for f in FS.MANIFEST["core"]:
+        if ev is not None and ev.is_set():
+            raise asyncio.CancelledError("Download cancelled by user.")
+        dest = d / f["file"]
+        if dest.is_file() and await asyncio.to_thread(sha256_file, dest) == f["sha256"]:
+            continue
+        dest.unlink(missing_ok=True)
+        await download_file(f["url"], dest, expected_sha256=f["sha256"], expected_bytes=f["size"],
+                            progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+
+    (d / "manifest.json").write_text(json.dumps(FS.MANIFEST, indent=2), "utf-8")
+    marker = d / "installed.json"
+    marker.write_text(json.dumps({"version": 1, "installed_at": time.time()}), "utf-8")
+    try:
+        await asyncio.to_thread(FS.request, install_dir, {"action": "ping"})
+    except BaseException:
+        marker.unlink(missing_ok=True)
+        await asyncio.to_thread(FS.reset, install_dir)
+        raise
+    return d
+
+
+async def install_faceswap_enhancer(install_dir, job, ev=None):
+    """Download and SHA-256-verify the optional GFPGAN v1.4 ONNX enhancer."""
+    from . import faceswap as FS
+    d = FS.engine_dir(install_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    f = FS.MANIFEST["enhancer"][0]
+    dest = d / f["file"]
+    if not (dest.is_file() and await asyncio.to_thread(sha256_file, dest) == f["sha256"]):
+        dest.unlink(missing_ok=True)
+        await download_file(f["url"], dest, expected_sha256=f["sha256"], expected_bytes=f["size"],
+                            progress=lambda pr: job.update(progress=pr), cancel_event=ev)
+    return dest
+
+
 class SetupJobs:
     """Tracks user-initiated Setup Center install jobs with live progress and cancel."""
     def __init__(self):
@@ -655,6 +781,14 @@ class SetupJobs:
                                 raise RuntimeError(f"pip install {item['pip_pkg']} failed (exit {proc.returncode})")
                         elif item["kind"] == "safety_classifier":
                             dest = await install_safety_classifier(install_dir, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "faceswap_engine":
+                            dest = await install_faceswap_engine(install_dir, tier, job, ev)
+                            job["done"].append(cid)
+                            if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
+                        elif item["kind"] == "faceswap_enhancer":
+                            dest = await install_faceswap_enhancer(install_dir, job, ev)
                             job["done"].append(cid)
                             if audit_fn: audit_fn("setup_install", {"id": cid, "path": str(dest)}, "ok")
                         elif item["kind"] == "comfyui":

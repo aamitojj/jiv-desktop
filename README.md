@@ -1,4 +1,7 @@
 # new readme
+## What's new in v1.13.0
+- **Local Face Swap (Photo & Video):** On-demand Setup Center install for GHOST 256 (Apache-2.0) + OpenCV YuNet (MIT) + ArcFace + optional GFPGAN v1.4 enhancer on ONNX Runtime (DirectML/CUDA/CPU). Includes photo upload, "Use my face" webcam capture, preview, video frame-range trim with audio preservation, progress/ETA, and strict non-sexual/adult-only safeguards with permanent "AI-edited" watermark and EXIF/XMP/MP4 metadata. Unavailable in Adult Studio.
+
 ## What's new in v1.12.1
 - **Required local safety classifier:** Adult Studio automatically installs offline NSFW and age-estimation models. Adult-mode generation and normal-mode image input are blocked if the classifier is missing or broken. Videos are checked across sampled frames, and flagged output is discarded and logged.
 
